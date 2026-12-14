@@ -74,7 +74,9 @@ local db = {
 	}
 }
 
--- FILE & CONFIG MANAGER
+-- ==========================================
+-- QUẢN LÝ FILE & CONFIG MANAGER
+-- ==========================================
 local function ensureDir()
 	if makefolder and isfolder and not isfolder(ROOT_DIR) then
 		pcall(makefolder, ROOT_DIR)
@@ -118,7 +120,7 @@ local function buildPayload()
 	}
 end
 
-local function applyPayload(d)
+local function applyPayload(d, resetRuntimeSafety)
 	if type(d) ~= "table" then return false end
 	local fresh = defaultCfg()
 	for k, v in pairs(d.cfg or {}) do
@@ -126,14 +128,10 @@ local function applyPayload(d)
 			fresh[k] = v
 		end
 	end
-	-- Luôn tắt sẵn các auto/màn đen khi nạp file để tránh chạy hoặc che màn hình ngoài ý muốn
-	fresh.x2 = false
-	fresh.x3 = false
-	fresh.skip = false
-	fresh.autoDiff = false
-	fresh.autoPlayAgain = false
-	fresh.blk = false
-	fresh.r3d = false
+	if resetRuntimeSafety then
+		fresh.blk = false
+		fresh.r3d = false
+	end
 	cfg = fresh
 	if type(d.macros) == "table" then
 		db.macros = d.macros
@@ -169,14 +167,14 @@ local function saveNamedConfig(name)
 	return ok
 end
 
-local function loadNamedConfig(name)
+local function loadNamedConfig(name, resetRuntimeSafety)
 	if not name or name == "" or not isfile then return false end
 	local p = configPath(name)
 	if not isfile(p) then return false end
 	local ok, raw = pcall(readfile, p)
 	if not ok or not raw then return false end
 	local ok2, decoded = pcall(function() return HS:JSONDecode(raw) end)
-	if not ok2 or not applyPayload(decoded) then return false end
+	if not ok2 or not applyPayload(decoded, resetRuntimeSafety) then return false end
 	db.selectedConfig = name
 	saveMeta()
 	return true
@@ -199,7 +197,7 @@ if isfile and isfile(META_FILE) then
 	pcall(function()
 		local d = HS:JSONDecode(readfile(META_FILE))
 		if type(d) == "table" then
-			applyPayload(d)
+			applyPayload(d, true)
 			if type(d.autoload) == "string" then db.autoload = d.autoload end
 			if type(d.selectedConfig) == "string" then db.selectedConfig = d.selectedConfig end
 		end
@@ -207,7 +205,7 @@ if isfile and isfile(META_FILE) then
 end
 
 if db.autoload and db.autoload ~= "" then
-	loadNamedConfig(db.autoload)
+	loadNamedConfig(db.autoload, true)
 end
 
 local function getDiff() return DIFFICULTIES[cfg.diffIndex] or "Easy" end
@@ -228,7 +226,9 @@ local function save()
 	end
 end
 
--- BẢNG MÀU CHỦ ĐỀ BIỂN (OCEAN THEME)
+-- ==========================================
+-- GIAO DIỆN CHỦ ĐỀ BIỂN (SEA X HUUVIET)
+-- ==========================================
 local OCEAN = {
 	bgMain = Color3.fromRGB(7, 24, 41),
 	bgSide = Color3.fromRGB(4, 15, 27),
@@ -272,6 +272,26 @@ blkFrame.Size = UDim2.new(1, 0, 1, 0)
 blkFrame.BackgroundColor3 = Color3.fromRGB(2, 9, 18)
 blkFrame.BorderSizePixel = 0
 blkFrame.Visible = false
+
+-- HỖ TRỢ CHẠM CHUẨN CHO MOBILE / DELTA (PHÂN BIỆT CHẠM VÀ VUỐT)
+local function bindTap(guiObj, callback)
+	local downPos = nil
+	guiObj.InputBegan:Connect(function(inp)
+		if inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseButton1 then
+			downPos = inp.Position
+		end
+	end)
+	guiObj.InputEnded:Connect(function(inp)
+		if not downPos then return end
+		if inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseButton1 then
+			local delta = (inp.Position - downPos).Magnitude
+			downPos = nil
+			if delta <= 12 then
+				callback()
+			end
+		end
+	end)
+end
 
 -- THÔNG BÁO NỔI GÓC TRÊN PHẢI
 local toastBox = Instance.new("Frame", toastGui)
@@ -360,8 +380,9 @@ local function makeTopBtn(text, xPos, width, colorTxt, cb)
 	b.Font = Enum.Font.GothamBold
 	b.TextSize = 11
 	b.TextColor3 = colorTxt or OCEAN.txt
+	b.AutoButtonColor = false
 	Instance.new("UICorner", b).CornerRadius = UDim.new(0, 5)
-	b.Activated:Connect(function() cb(b) end)
+	bindTap(b, function() cb(b) end)
 	return b
 end
 
@@ -393,6 +414,7 @@ closeBtn.Text = "X"
 closeBtn.Font = Enum.Font.GothamBold
 closeBtn.TextSize = 11
 closeBtn.TextColor3 = OCEAN.txt
+closeBtn.AutoButtonColor = false
 Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 5)
 
 local rec, play, armed, t0 = false, false, false, 0
@@ -404,7 +426,7 @@ local function syncAllUI()
 	blkFrame.Visible = (cfg.blk == true)
 	pcall(RS.Set3dRenderingEnabled, RS, not (cfg.r3d == true))
 	for k, fn in pairs(toggleUpdaters) do
-		if cfg[k] ~= nil then fn(cfg[k]) end
+		if cfg[k] ~= nil then fn(cfg[k] == true) end
 	end
 	for _, fn in ipairs(dropdownRefreshers) do
 		pcall(fn)
@@ -415,13 +437,14 @@ local function syncAllUI()
 end
 
 local function stopAllAutos()
+	cfg.skipCutscene = false
+	cfg.skip = false
 	cfg.x2 = false
 	cfg.x3 = false
-	cfg.skip = false
-	cfg.autoDiff = false
-	cfg.autoPlayAgain = false
-	cfg.autoAbility = false
 	cfg.autoReplaceEaten = false
+	cfg.autoAbility = false
+	cfg.autoPlayAgain = false
+	cfg.autoDiff = false
 	cfg.autoJoinMap = false
 	cfg.autoPlayGarden = false
 	cfg.autoPlayVolcano = false
@@ -455,7 +478,7 @@ makeTopBtn("Toggle", 10, 50, OCEAN.accent, function()
 	setHubVisible(false)
 end)
 
-closeBtn.Activated:Connect(function()
+bindTap(closeBtn, function()
 	stopAllAutos()
 	hubGui:Destroy()
 	blkGui:Destroy()
@@ -483,7 +506,7 @@ local function attachDrag(handle, target, onTap)
 	UIS.InputChanged:Connect(function(i)
 		if dragging and (i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseMovement) then
 			local delta = i.Position - downPos
-			if delta.Magnitude > 6 then moved = true end
+			if delta.Magnitude > 8 then moved = true end
 			target.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
 		end
 	end)
@@ -566,9 +589,10 @@ local function createTab(name)
 	btn.TextSize = 11
 	btn.TextXAlignment = Enum.TextXAlignment.Left
 	btn.TextColor3 = OCEAN.sub
+	btn.AutoButtonColor = false
 	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 5)
 
-	btn.Activated:Connect(function()
+	bindTap(btn, function()
 		for k, p in pairs(pages) do p.Visible = (k == name) end
 		for k, b in pairs(tabBtns) do
 			local active = (k == name)
@@ -601,6 +625,7 @@ local function createCard(col, titleText, orderNum)
 	header.TextSize = 11
 	header.TextXAlignment = Enum.TextXAlignment.Left
 	header.TextColor3 = OCEAN.txt
+	header.AutoButtonColor = false
 
 	local arrow = Instance.new("TextLabel", header)
 	arrow.Size = UDim2.new(0, 18, 1, 0)
@@ -630,7 +655,7 @@ local function createCard(col, titleText, orderNum)
 	end
 	list:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(syncHeight)
 
-	header.Activated:Connect(function()
+	bindTap(header, function()
 		items.Visible = not items.Visible
 		arrow.Text = items.Visible and "v" or ">"
 		syncHeight()
@@ -639,14 +664,13 @@ local function createCard(col, titleText, orderNum)
 	return items, syncHeight
 end
 
--- TOGGLE BẤM CẢ DÒNG BẰNG ACTIVATED (MƯỢT TRÊN CẢM ỨNG)
+-- TOGGLE BẤM TOÀN HÀNG BẰNG bindTap (INPUTBEGAN + INPUTENDED)
 local function addToggle(parent, labelText, cfgKey, orderNum, onChange)
-	local row = Instance.new("TextButton", parent)
+	local row = Instance.new("Frame", parent)
 	row.LayoutOrder = orderNum or 1
 	row.Size = UDim2.new(1, 0, 0, 26)
 	row.BackgroundTransparency = 1
-	row.Text = ""
-	row.AutoButtonColor = false
+	row.Active = true
 
 	local lbl = Instance.new("TextLabel", row)
 	lbl.Size = UDim2.new(1, -46, 1, 0)
@@ -667,19 +691,21 @@ local function addToggle(parent, labelText, cfgKey, orderNum, onChange)
 	knob.BackgroundColor3 = OCEAN.onKnob
 	Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
 
+	local localState = cfgKey and (cfg[cfgKey] == true) or false
+
 	local function paint(val)
-		local on = (val == true)
-		pill.BackgroundColor3 = on and OCEAN.onBg or OCEAN.offBg
-		knob.Position = on and UDim2.new(1, -16, 0.5, -7) or UDim2.new(0, 2, 0.5, -7)
+		localState = (val == true)
+		pill.BackgroundColor3 = localState and OCEAN.onBg or OCEAN.offBg
+		knob.Position = localState and UDim2.new(1, -16, 0.5, -7) or UDim2.new(0, 2, 0.5, -7)
 	end
-	paint(cfgKey and cfg[cfgKey] or false)
+	paint(localState)
 
 	if cfgKey then
 		toggleUpdaters[cfgKey] = paint
 	end
 
-	row.Activated:Connect(function()
-		local nextVal = cfgKey and (not (cfg[cfgKey] == true)) or true
+	bindTap(row, function()
+		local nextVal = not localState
 		if cfgKey then cfg[cfgKey] = nextVal end
 		paint(nextVal)
 		if onChange then onChange(nextVal, paint) end
@@ -714,6 +740,7 @@ local function addDropdown(parent, labelText, getValText, cycleCb, orderNum)
 	box.TextSize = 11
 	box.TextXAlignment = Enum.TextXAlignment.Left
 	box.TextColor3 = OCEAN.txt
+	box.AutoButtonColor = false
 	Instance.new("UICorner", box).CornerRadius = UDim.new(0, 5)
 	local st = Instance.new("UIStroke", box)
 	st.Color = OCEAN.stroke
@@ -724,7 +751,7 @@ local function addDropdown(parent, labelText, getValText, cycleCb, orderNum)
 	end
 	table.insert(dropdownRefreshers, refresh)
 
-	box.Activated:Connect(function()
+	bindTap(box, function()
 		if cycleCb then cycleCb(refresh) end
 		refresh()
 		if cfg.autoSave then save() end
@@ -782,22 +809,23 @@ end
 local function addActionBtn(parent, text, orderNum, cb)
 	local b = Instance.new("TextButton", parent)
 	b.LayoutOrder = orderNum or 1
-	b.Size = UDim2.new(1, 0, 0, 22)
+	b.Size = UDim2.new(1, 0, 0, 24)
 	b.BackgroundColor3 = OCEAN.bgRow
 	b.Text = text
 	b.Font = Enum.Font.GothamBold
 	b.TextSize = 11
 	b.TextColor3 = OCEAN.txt
+	b.AutoButtonColor = false
 	Instance.new("UICorner", b).CornerRadius = UDim.new(0, 5)
 	local st = Instance.new("UIStroke", b)
 	st.Color = OCEAN.stroke
 	st.Thickness = 1
-	b.Activated:Connect(function() cb(b) end)
+	bindTap(b, function() cb(b) end)
 	return b
 end
 
 -- ==========================================
--- TẠO CÁC TAB (ĐÃ GỌT CÁC MỤC THỪA)
+-- TẠO CÁC TAB
 -- ==========================================
 local mLeft, mRight = createTab("Main")
 local cMatch = createCard(mLeft, "Match", 1)
@@ -877,7 +905,7 @@ end, 1)
 
 local btnPair = Instance.new("Frame", cFiles)
 btnPair.LayoutOrder = 2
-btnPair.Size = UDim2.new(1, 0, 0, 22)
+btnPair.Size = UDim2.new(1, 0, 0, 24)
 btnPair.BackgroundTransparency = 1
 
 local refreshBtn = Instance.new("TextButton", btnPair)
@@ -887,6 +915,7 @@ refreshBtn.Text = "Refresh List"
 refreshBtn.Font = Enum.Font.Gotham
 refreshBtn.TextSize = 10
 refreshBtn.TextColor3 = OCEAN.txt
+refreshBtn.AutoButtonColor = false
 Instance.new("UICorner", refreshBtn).CornerRadius = UDim.new(0, 5)
 
 local delBtn = Instance.new("TextButton", btnPair)
@@ -897,6 +926,7 @@ delBtn.Text = "Delete"
 delBtn.Font = Enum.Font.Gotham
 delBtn.TextSize = 10
 delBtn.TextColor3 = OCEAN.txt
+delBtn.AutoButtonColor = false
 Instance.new("UICorner", delBtn).CornerRadius = UDim.new(0, 5)
 
 local newFileBlock = Instance.new("Frame", cFiles)
@@ -944,12 +974,12 @@ addActionBtn(cFiles, "Create Macro File", 4, function()
 	notify("Macro", "Successfully created file!")
 end)
 
-refreshBtn.Activated:Connect(function()
+bindTap(refreshBtn, function()
 	refreshSelectedMacro()
 	notify("Macro", "Refreshed macro list.")
 end)
 
-delBtn.Activated:Connect(function()
+bindTap(delBtn, function()
 	if db.active ~= "alo" then
 		local old = db.active
 		db.macros[old] = nil
@@ -1213,7 +1243,7 @@ addActionBtn(cMgr, "Load config", 4, function()
 		notify("Config", "No config selected in list.")
 		return
 	end
-	if loadNamedConfig(target) then
+	if loadNamedConfig(target, true) then
 		syncAllUI()
 		notify("Config", "Loaded config: " .. target)
 	else
