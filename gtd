@@ -33,7 +33,6 @@ local MAPS = {
 local MAP_MODES = {"Classic", "Elf"}
 local SUMMON_TYPES = {"Single", "Multi"}
 
--- Ánh xạ tên Map tiếng Anh sang từ khóa tiếng Việt trong bảng Pick a Map
 local MAP_ALIASES = {
 	["Santa's Showdown"] = {"santa", "showdown"},
 	["Fantasy"] = {"fantasy", "huyền diệu", "huyen dieu"},
@@ -69,11 +68,11 @@ local function defaultCfg()
 		r3d = false,
 		lowPerf = false,
 		-- Auto Mode / Lobby
-		diffIndex = 2, -- Normal
+		diffIndex = 2,
 		autoDiff = false,
-		modeIndex = 1, -- Normal
-		mapIndex = 1,  -- Santa's Showdown
-		mapModeIndex = 1, -- Classic
+		modeIndex = 1,
+		mapIndex = 1,
+		mapModeIndex = 1,
 		autoJoinMap = false,
 		leaveEndlessWave = 100,
 		autoLeaveEndless = false,
@@ -111,6 +110,57 @@ local db = {
 		alo = {}
 	}
 }
+
+-- ==========================================
+-- HÀM CLICK / CHẠM CHUẨN TỌA ĐỘ CHO IOS & DELTA
+-- ==========================================
+local function getInset()
+	local ok, inset = pcall(GS.GetGuiInset, GS)
+	if ok and inset then return inset end
+	return Vector2.new(0, 0)
+end
+
+local function tapScreenPoint(rawX, rawY)
+	local inset = getInset()
+	local x = math.floor(rawX + inset.X)
+	local y = math.floor(rawY + inset.Y)
+	pcall(function()
+		VIM:SendMouseMoveEvent(x, y, game)
+		VIM:SendMouseButtonEvent(x, y, 0, true, game, 1)
+		task.wait(0.04)
+		VIM:SendMouseButtonEvent(x, y, 0, false, game, 1)
+	end)
+end
+
+local function tapGuiObject(obj)
+	if not obj or not obj.Parent then return false end
+	local target = obj
+	if not target:IsA("GuiButton") then
+		target = obj:FindFirstAncestorWhichIsA("GuiButton") or obj:FindFirstAncestorWhichIsA("GuiObject") or obj
+	end
+	if not target:IsA("GuiObject") then return false end
+
+	-- 1. Thử kích hoạt các signal nếu có
+	if target:IsA("GuiButton") and getconnections then
+		for _, sig in ipairs({target.Activated, target.MouseButton1Click, target.MouseButton1Down}) do
+			local ok, cs = pcall(getconnections, sig)
+			if ok and type(cs) == "table" and #cs > 0 then
+				for _, c in ipairs(cs) do
+					pcall(function() c:Fire() end)
+				end
+			end
+		end
+	end
+
+	-- 2. Luôn bấm thêm vào đúng tâm tọa độ của nút trên màn hình (khắc phục nút Frame/InputBegan trên mobile)
+	local pos = target.AbsolutePosition
+	local size = target.AbsoluteSize
+	if size.X > 0 and size.Y > 0 then
+		tapScreenPoint(pos.X + size.X * 0.5, pos.Y + size.Y * 0.5)
+		return true
+	end
+	return false
+end
 
 -- ==========================================
 -- QUẢN LÝ FILE & CONFIG MANAGER
@@ -1056,11 +1106,9 @@ local function startMacroPlayback()
 				local waitTime = (step.t or 0) - (tick() - s0)
 				if waitTime > 0 then task.wait(waitTime) end
 				if not play or not hubGui.Parent then break end
-				VIM:SendMouseButtonEvent(step.x, step.y, 0, true, game, 0)
-				task.wait(0.03)
-				VIM:SendMouseButtonEvent(step.x, step.y, 0, false, game, 0)
+				tapScreenPoint(step.x, step.y)
 			end
-			if play and cfg.loopMacro then task.wait(1) end
+			if play and cfg.loopMacro then task.wait(1.0) end
 		until not play or not cfg.loopMacro or not hubGui.Parent
 		play = false
 		if paintPlay then paintPlay(false) end
@@ -1080,27 +1128,11 @@ _, paintRec = addToggle(cRecPlay, "Record Macro", nil, 1, function(v)
 		if paintRec then paintRec(false) end
 		return
 	end
-	local wasInMatch = false
-	for _, o in ipairs(pg:GetDescendants()) do
-		if o:IsA("TextLabel") and o.Visible then
-			local tx = tostring(o.Text or "")
-			if tx:find("Đợt sóng") or tx:find("Wave") or tx:find("1/15") or tx:find("1/20") then
-				wasInMatch = true
-				break
-			end
-		end
-	end
-	if cfg.waitMatch and not wasInMatch then
-		armed = true
-		rec = false
-		notify("Macro", "Recording starts when the match begins.")
-	else
-		rec = true
-		armed = false
-		db.macros[db.active] = {}
-		t0 = tick()
-		notify("Macro", "Started recording macro.")
-	end
+	rec = true
+	armed = false
+	db.macros[db.active] = {}
+	t0 = tick()
+	notify("Macro", "Recording started! Tap anywhere to record.")
 end)
 
 _, paintPlay = addToggle(cRecPlay, "Play Macro", nil, 2, function(v)
@@ -1352,33 +1384,8 @@ reloadConfigList()
 syncAllUI()
 
 -- ==========================================
--- LOGIC TỰ ĐỘNG VÀO MAP, CHỌN CHẾ ĐỘ & TRẬN ĐẤU
+-- GHI MACRO (CHỈ BỎ QUA CHẠM VÀO CHÍNH MENU HUB)
 -- ==========================================
-local function isMatchActive()
-	for _, o in ipairs(pg:GetDescendants()) do
-		if o:IsA("TextLabel") and o.Visible then
-			local txt = tostring(o.Text or "")
-			if txt:find("Đợt sóng") or txt:find("Wave") or txt:find("1/15") or txt:find("1/20") then
-				return true
-			end
-		end
-	end
-	return false
-end
-
-local function isInLobby()
-	if isMatchActive() then return false end
-	for _, o in ipairs(pg:GetDescendants()) do
-		if o:IsA("TextLabel") and o.Visible then
-			local txt = string.lower(tostring(o.Text or ""))
-			if txt:find("triệu hồi") or txt:find("summon") or txt:find("chơi") then
-				return true
-			end
-		end
-	end
-	return false
-end
-
 local function isInsideHubOrPuck(x, y)
 	if main.Visible then
 		local p, s = main.AbsolutePosition, main.AbsoluteSize
@@ -1395,87 +1402,16 @@ local function isInsideHubOrPuck(x, y)
 	return false
 end
 
-local function isLargeModalOpen()
-	for _, o in ipairs(pg:GetDescendants()) do
-		if o:IsA("GuiObject") and o.Visible then
-			local n = string.lower(o.Name)
-			if n:find("shop") or n:find("summon") or n:find("setting") or n:find("level") then
-				if o.AbsoluteSize.X > 220 and o.AbsoluteSize.Y > 160 then
-					return true
-				end
-			end
-		end
-	end
-	return false
-end
-
-local function isUnitAction(x, y)
-	if not cfg.unitOnly then return true end
-	if isInsideHubOrPuck(x, y) then return false end
-	if isLargeModalOpen() then return false end
-
-	local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
-	if y >= vp.Y * 0.75 then
-		return true
-	end
-
-	if cam then
-		local ray = cam:ViewportPointToRay(x, y)
-		local params = RaycastParams.new()
-		params.FilterType = Enum.RaycastFilterType.Exclude
-		if pl.Character then params.FilterDescendantsInstances = {pl.Character} end
-		local hit = WS:Raycast(ray.Origin, ray.Direction * 500, params)
-		if hit and hit.Instance then
-			local inst = hit.Instance
-			local model = inst:FindFirstAncestorOfClass("Model")
-			if model and model:FindFirstChildOfClass("Humanoid") then
-				return true
-			end
-			local hn = string.lower(inst.Name)
-			if hn:find("plot") or hn:find("tile") or hn:find("ground") or hn:find("map") or hn:find("base") or hn:find("lane") then
-				return true
-			end
-		end
-	end
-
-	for _, o in ipairs(pg:GetDescendants()) do
-		if o:IsA("GuiButton") and o.Visible then
-			local p1, p2 = o.AbsolutePosition, o.AbsolutePosition + o.AbsoluteSize
-			if x >= p1.X - 6 and x <= p2.X + 6 and y >= p1.Y - 6 and y <= p2.Y + 6 then
-				local txt = string.lower(o:IsA("TextButton") and o.Text or "")
-				if txt:find("upgrade") or txt:find("nâng") or txt:find("sell") or txt:find("bán") or txt:find("ability") or txt:find("skill") then
-					return true
-				end
-			end
-		end
-	end
-
-	return false
-end
-
 local lastRec = 0
-UIS.InputBegan:Connect(function(i)
+UIS.InputBegan:Connect(function(i, gp)
+	if not rec then return end
 	if UIS:GetFocusedTextBox() then return end
 	local u = i.UserInputType
 	if u ~= Enum.UserInputType.Touch and u ~= Enum.UserInputType.MouseButton1 then return end
 
 	local x, y = i.Position.X, i.Position.Y
-
-	if armed and not rec and cfg.waitMatch then
-		if isMatchActive() then
-			rec = true
-			armed = false
-			db.macros[db.active] = {}
-			t0 = tick()
-			if paintRec then paintRec(true) end
-			notify("Macro", "Started recording macro.")
-		end
-		return
-	end
-
-	if not rec then return end
+	if isInsideHubOrPuck(x, y) then return end
 	if tick() - lastRec < 0.08 then return end
-	if not isUnitAction(x, y) then return end
 
 	lastRec = tick()
 	local list = getMacro()
@@ -1486,15 +1422,27 @@ UIS.InputBegan:Connect(function(i)
 	}
 end)
 
-local function fireGuiBtnSafely(b)
-	if not b or not b.Parent or not b.Visible then return end
-	if getconnections then
-		for _, sig in ipairs({b.Activated, b.MouseButton1Click}) do
-			local ok, cs = pcall(getconnections, sig)
-			if ok and type(cs) == "table" and #cs > 0 then
-				for _, c in ipairs(cs) do
-					pcall(function() c:Fire() end)
-				end
+-- ==========================================
+-- TÌM NÚT TRONG GAME (HỖ TRỢ TIẾNG VIỆT & TIẾNG ANH)
+-- ==========================================
+local function isMatchActive()
+	for _, o in ipairs(pg:GetDescendants()) do
+		if o:IsA("TextLabel") and o.Visible then
+			local txt = tostring(o.Text or "")
+			if txt:find("Đợt sóng", 1, true) or txt:find("Wave", 1, true) then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local function isInLobby()
+	if isMatchActive() then return false end
+	for _, o in ipairs(pg:GetDescendants()) do
+		if o:IsA("TextLabel") and o.Visible then
+			local txt = string.lower(tostring(o.Text or ""))
+			if txt:find("triệu hồi", 1, true) or txt:find("summon", 1, true) or txt:find("chơi", 1, true) then
 				return true
 			end
 		end
@@ -1507,32 +1455,28 @@ local function findBtnByText(t)
 		if (o:IsA("TextLabel") or o:IsA("TextButton")) and o.Text == t and o.Visible then
 			local b = o:IsA("GuiButton") and o or o:FindFirstAncestorWhichIsA("GuiButton")
 			if b and b.Visible then return b end
+			return o
 		end
 	end
 end
 
-local function findPlayAgainBtn()
+local function findPlayAgainLabelOrBtn()
 	for _, o in ipairs(pg:GetDescendants()) do
-		if o:IsA("GuiButton") and o.Visible then
-			local n = string.lower(o.Name)
-			local lbl = o:FindFirstChildWhichIsA("TextLabel", true)
-			local txt = string.lower((o:IsA("TextButton") and o.Text) or (lbl and lbl.Text) or "")
-			if txt:find("play again", 1, true) or txt:find("replay", 1, true) or txt:find("chơi lại", 1, true)
-				or n:find("playagain", 1, true) or n:find("replay", 1, true) then
+		if (o:IsA("TextLabel") or o:IsA("TextButton")) and o.Visible then
+			local txt = string.lower(tostring(o.Text or ""))
+			if txt == "chơi lại" or txt == "play again" or txt == "replay"
+				or txt:find("chơi lại", 1, true) or txt:find("play again", 1, true) then
 				return o
 			end
 		end
 	end
 end
 
-local function findReturnLobbyBtn()
+local function findReturnLobbyLabelOrBtn()
 	for _, o in ipairs(pg:GetDescendants()) do
-		if o:IsA("GuiButton") and o.Visible then
-			local n = string.lower(o.Name)
-			local lbl = o:FindFirstChildWhichIsA("TextLabel", true)
-			local txt = string.lower((o:IsA("TextButton") and o.Text) or (lbl and lbl.Text) or "")
-			if txt:find("return", 1, true) or txt:find("lobby", 1, true) or txt:find("sảnh", 1, true)
-				or n:find("return", 1, true) or n:find("lobby", 1, true) then
+		if (o:IsA("TextLabel") or o:IsA("TextButton")) and o.Visible then
+			local txt = string.lower(tostring(o.Text or ""))
+			if txt:find("trở về sảnh", 1, true) or txt:find("return", 1, true) or txt:find("lobby", 1, true) then
 				return o
 			end
 		end
@@ -1545,7 +1489,7 @@ local function findSkipBtn()
 	local best
 	for _, o in ipairs(pg:GetDescendants()) do
 		if o:IsA("GuiButton") and o.Visible and o ~= x
-			and math.abs(o.AbsolutePosition.Y - x.AbsolutePosition.Y) < 12
+			and math.abs(o.AbsolutePosition.Y - x.AbsolutePosition.Y) < 16
 			and o.AbsolutePosition.X > x.AbsolutePosition.X + x.AbsoluteSize.X - 4
 			and (not best or o.AbsolutePosition.X < best.AbsolutePosition.X) then
 			best = o
@@ -1557,11 +1501,9 @@ end
 local function findDiffBtn(name)
 	local target = string.lower(name)
 	for _, o in ipairs(pg:GetDescendants()) do
-		if o:IsA("GuiButton") and o.Visible then
-			local n = string.lower(o.Name)
-			local lbl = o:FindFirstChildWhichIsA("TextLabel", true)
-			local txt = string.lower((o:IsA("TextButton") and o.Text) or (lbl and lbl.Text) or "")
-			if txt == target or txt:find(target, 1, true) or n:find(target, 1, true) then
+		if (o:IsA("TextLabel") or o:IsA("TextButton")) and o.Visible then
+			local txt = string.lower(tostring(o.Text or ""))
+			if txt == target or txt:find(target, 1, true) then
 				return o
 			end
 		end
@@ -1569,11 +1511,11 @@ local function findDiffBtn(name)
 end
 
 -- ==========================================
--- AUTO JOIN MAP (TÌM BỤC PICK MAP -> CHỌN MAP/MODE -> TẠO SẢNH CHỜ)
+-- AUTO JOIN MAP (DỊCH CHUYỂN TỚI BỤC PICK MAP + KÍCH HOẠT)
 -- ==========================================
 local function isPickMapOpen()
 	for _, o in ipairs(pg:GetDescendants()) do
-		if o:IsA("TextLabel") and o.Visible then
+		if (o:IsA("TextLabel") or o:IsA("TextButton")) and o.Visible then
 			local tx = string.lower(tostring(o.Text or ""))
 			if tx:find("tạo sảnh chờ", 1, true) or tx:find("create lobby", 1, true) or tx:find("elf mode", 1, true) then
 				return true
@@ -1596,10 +1538,14 @@ local function hopOntoEmptyPickMapPad()
 			for _, lbl in ipairs(desc:GetDescendants()) do
 				if lbl:IsA("TextLabel") then
 					local tx = string.lower(tostring(lbl.Text or ""))
-					if tx:find("pick a map", 1, true) or tx:find("0/1", 1, true) or tx:find("0/2", 1, true) or tx:find("0/4", 1, true) then
-						local part = desc.Adornee or desc:FindFirstAncestorWhichIsA("BasePart")
+					if tx:find("pick", 1, true) or tx:find("map", 1, true) or tx:find("0/1", 1, true) or tx:find("0/2", 1, true) or tx:find("0/4", 1, true) then
+						local part = desc.Adornee
 						if not part and desc.Parent then
-							part = desc.Parent:FindFirstChildWhichIsA("BasePart", true)
+							if desc.Parent:IsA("BasePart") then
+								part = desc.Parent
+							else
+								part = desc.Parent:FindFirstChildWhichIsA("BasePart", true)
+							end
 						end
 						if part and part:IsA("BasePart") then
 							local d = (part.Position - hrp.Position).Magnitude
@@ -1615,10 +1561,14 @@ local function hopOntoEmptyPickMapPad()
 	end
 
 	if bestPart then
-		hrp.CFrame = bestPart.CFrame + Vector3.new(0, 3.2, 0)
+		hrp.CFrame = bestPart.CFrame + Vector3.new(0, 3.0, 0)
+		local prompt = bestPart:FindFirstChildWhichIsA("ProximityPrompt", true) or (bestPart.Parent and bestPart.Parent:FindFirstChildWhichIsA("ProximityPrompt", true))
+		if prompt and fireproximityprompt then
+			pcall(fireproximityprompt, prompt)
+		end
 		if firetouchinterest then
 			pcall(firetouchinterest, hrp, bestPart, 0)
-			task.wait(0.05)
+			task.wait(0.08)
 			pcall(firetouchinterest, hrp, bestPart, 1)
 		end
 		return true
@@ -1631,49 +1581,42 @@ local function selectMapAndCreateLobby()
 	local mapMode = getMapMode()
 	local aliases = MAP_ALIASES[mapName] or {string.lower(mapName)}
 
-	-- 1. Chọn đúng Map trong danh sách bên trái bảng Pick a Map
+	-- 1. Bấm vào đúng Map
 	for _, o in ipairs(pg:GetDescendants()) do
-		if o:IsA("GuiButton") and o.Visible then
-			local combined = string.lower(o.Name)
-			for _, sub in ipairs(o:GetDescendants()) do
-				if sub:IsA("TextLabel") or sub:IsA("TextButton") then
-					combined = combined .. " " .. string.lower(tostring(sub.Text or ""))
-				end
-			end
+		if (o:IsA("TextLabel") or o:IsA("TextButton")) and o.Visible then
+			local txt = string.lower(tostring(o.Text or ""))
 			for _, kw in ipairs(aliases) do
-				if combined:find(kw, 1, true) then
-					fireGuiBtnSafely(o)
+				if txt:find(kw, 1, true) then
+					tapGuiObject(o)
 					break
 				end
 			end
 		end
 	end
 
-	task.wait(0.25)
+	task.wait(0.3)
 
-	-- 2. Chọn Map Mode (Classic / Cổ điển hoặc Elf / Elf Mode)
+	-- 2. Bấm vào Map Mode (Classic / Cổ điển hoặc Elf / Elf Mode)
 	local modeTarget = (mapMode == "Elf") and "elf" or "cổ điển"
 	local modeAlt = (mapMode == "Elf") and "elf mode" or "classic"
 	for _, o in ipairs(pg:GetDescendants()) do
-		if o:IsA("GuiButton") and o.Visible then
-			local lbl = o:FindFirstChildWhichIsA("TextLabel", true)
-			local txt = string.lower((o:IsA("TextButton") and o.Text) or (lbl and lbl.Text) or o.Name)
+		if (o:IsA("TextLabel") or o:IsA("TextButton")) and o.Visible then
+			local txt = string.lower(tostring(o.Text or ""))
 			if txt:find(modeTarget, 1, true) or txt:find(modeAlt, 1, true) then
-				fireGuiBtnSafely(o)
+				tapGuiObject(o)
 				break
 			end
 		end
 	end
 
-	task.wait(0.25)
+	task.wait(0.3)
 
 	-- 3. Bấm nút Tạo sảnh chờ / Create Lobby
 	for _, o in ipairs(pg:GetDescendants()) do
-		if o:IsA("GuiButton") and o.Visible then
-			local lbl = o:FindFirstChildWhichIsA("TextLabel", true)
-			local txt = string.lower((o:IsA("TextButton") and o.Text) or (lbl and lbl.Text) or "")
-			if txt:find("tạo sảnh chờ", 1, true) or txt:find("create lobby", 1, true) or txt:find("create", 1, true) then
-				fireGuiBtnSafely(o)
+		if (o:IsA("TextLabel") or o:IsA("TextButton")) and o.Visible then
+			local txt = string.lower(tostring(o.Text or ""))
+			if txt:find("tạo sảnh chờ", 1, true) or txt:find("create lobby", 1, true) then
+				tapGuiObject(o)
 				return true
 			end
 		end
@@ -1695,17 +1638,9 @@ local lastJoinAttempt = 0
 task.spawn(function()
 	while hubGui.Parent do
 		local nowMatch = isMatchActive()
-		if armed and not rec and nowMatch then
-			rec = true
-			armed = false
-			db.macros[db.active] = {}
-			t0 = tick()
-			if paintRec then paintRec(true) end
-			notify("Macro", "Started recording macro.")
-		end
 
-		-- Tự động vào Map khi đang ở sảnh
-		if cfg.autoJoinMap == true and not nowMatch and (tick() - lastJoinAttempt) > 3.0 then
+		-- 1. Auto Join Map ở sảnh
+		if cfg.autoJoinMap == true and not nowMatch and (tick() - lastJoinAttempt) > 2.5 then
 			lastJoinAttempt = tick()
 			if isPickMapOpen() then
 				if selectMapAndCreateLobby() then
@@ -1716,60 +1651,58 @@ task.spawn(function()
 			end
 		end
 
-		-- Tự chọn độ khó khi vào trận
+		-- 2. Tự chọn độ khó khi vào trận
 		if cfg.autoDiff == true then
 			local dbBtn = findDiffBtn(getDiff())
-			if dbBtn then fireGuiBtnSafely(dbBtn) end
+			if dbBtn then tapGuiObject(dbBtn) end
 		end
 
-		-- Tăng tốc 2x / 3x
+		-- 3. Tăng tốc 2x / 3x
 		if cfg.x3 == true then
 			local b3 = findBtnByText("x3")
-			if b3 then fireGuiBtnSafely(b3) end
+			if b3 then tapGuiObject(b3) end
 		elseif cfg.x2 == true then
 			local b2 = findBtnByText("x2")
-			if b2 then fireGuiBtnSafely(b2) end
+			if b2 then tapGuiObject(b2) end
 		end
 
-		-- Auto Skip Wave
+		-- 4. Auto Skip Wave
 		if cfg.skip == true then
 			local sbBtn = findSkipBtn()
 			if sbBtn and sbBtn ~= lastSkipBtn then
-				fireGuiBtnSafely(sbBtn)
+				tapGuiObject(sbBtn)
 				lastSkipBtn = sbBtn
 			end
 		end
 
-		-- Auto Play Again / Auto Return
-		if (cfg.autoPlayAgain == true or cfg.autoReturn == true) and (tick() - lastReplayAt) > 3.5 then
-			if cfg.autoPlayAgain == true then
-				local paBtn = findPlayAgainBtn()
-				if paBtn then
-					lastReplayAt = tick()
-					play = false
-					if paintPlay then paintPlay(false) end
-					fireGuiBtnSafely(paBtn)
-					notify("Match", "Triggered Play Again.")
-					if cfg.loopMacro then
-						task.delay(3.0, function()
-							if cfg.autoPlayAgain == true and cfg.loopMacro == true and not play and not rec then
-								startMacroPlayback()
-							end
-						end)
-					end
+		-- 5. Auto Play Again (bấm thẳng tâm chữ "Chơi lại" / "Play Again")
+		if cfg.autoPlayAgain == true and (tick() - lastReplayAt) > 2.5 then
+			local paObj = findPlayAgainLabelOrBtn()
+			if paObj then
+				lastReplayAt = tick()
+				play = false
+				if paintPlay then paintPlay(false) end
+				tapGuiObject(paObj)
+				notify("Match", "Clicked Play Again!")
+				if cfg.loopMacro then
+					task.delay(3.0, function()
+						if cfg.autoPlayAgain == true and cfg.loopMacro == true and not play and not rec then
+							startMacroPlayback()
+						end
+					end)
 				end
-			elseif cfg.autoReturn == true then
-				local retBtn = findReturnLobbyBtn()
-				if retBtn then
-					lastReplayAt = tick()
-					play = false
-					if paintPlay then paintPlay(false) end
-					fireGuiBtnSafely(retBtn)
-					notify("Match", "Returning to lobby.")
-				end
+			end
+		elseif cfg.autoReturn == true and (tick() - lastReplayAt) > 2.5 then
+			local retObj = findReturnLobbyLabelOrBtn()
+			if retObj then
+				lastReplayAt = tick()
+				play = false
+				if paintPlay then paintPlay(false) end
+				tapGuiObject(retObj)
+				notify("Match", "Returning to lobby.")
 			end
 		end
 
-		task.wait(2.0)
+		task.wait(1.2)
 	end
 end)
