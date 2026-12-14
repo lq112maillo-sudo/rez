@@ -1,0 +1,1492 @@
+local function S(n) return game:GetService(n) end
+local HS, VIM, UIS, RS, VU, GS, WS =
+	S"HttpService", S"VirtualInputManager", S"UserInputService",
+	S"RunService", S"VirtualUser", S"GuiService", S"Workspace"
+
+local pl = S("Players").LocalPlayer
+local pg = pl:WaitForChild("PlayerGui")
+local cam = WS.CurrentCamera
+
+local ROOT_DIR = "SeaX_Configs"
+local META_FILE = "SXH.json"
+
+local DIFFICULTIES = {"Easy", "Normal", "Hard", "Insane", "Impossible", "Apocalypse", "Hell"}
+local GAME_MODES = {"Normal", "Endless", "Challenge"}
+local MAPS = {"Santa's Showdown", "Garden", "Volcano", "Graveyard"}
+local MAP_MODES = {"Classic", "Hardcore"}
+local SUMMON_TYPES = {"Single", "Multi"}
+
+local function defaultCfg()
+	return {
+		skipCutscene = false,
+		skip = false,
+		stopSkipWave = 0,
+		x2 = false,
+		x3 = false,
+		autoReplaceEaten = false,
+		autoAbility = false,
+		autoPlayAgain = false,
+		autoFollow = false,
+		autoBeggar = false,
+		autoBumpTrade = false,
+		autoDeleteEnemy = false,
+		blk = false,
+		r3d = false,
+		lowPerf = false,
+		diffIndex = 1,
+		autoDiff = false,
+		modeIndex = 1,
+		mapIndex = 1,
+		mapModeIndex = 1,
+		autoJoinMap = false,
+		autoPlayGarden = false,
+		autoPlayVolcano = false,
+		autoPlayGraveyard = false,
+		sellAtWave = 0,
+		autoSellPlaced = false,
+		autoSummon = false,
+		summonTypeIndex = 1,
+		teleportBeforePlace = true,
+		placementTimeBased = true,
+		sellTimeBased = true,
+		abilityTimeBased = true,
+		loopMacro = false,
+		unitOnly = true,
+		waitMatch = true,
+		afk = false,
+		antiBan = false,
+		webhookUrl = "",
+		autoSave = false
+	}
+end
+
+local cfg = defaultCfg()
+
+local db = {
+	active = "alo",
+	autoload = "",
+	selectedConfig = "",
+	macros = {
+		alo = {}
+	}
+}
+
+local function ensureDir()
+	if makefolder and isfolder and not isfolder(ROOT_DIR) then
+		pcall(makefolder, ROOT_DIR)
+	end
+end
+
+local function sanitizeName(raw)
+	local s = tostring(raw or ""):gsub("^%s+", ""):gsub("%s+$", "")
+	s = s:gsub("[^%w_%-%s]", "")
+	s = s:gsub("%s+", "_")
+	return s
+end
+
+local function configPath(name)
+	return ROOT_DIR .. "/" .. name .. ".json"
+end
+
+local function listConfigNames()
+	ensureDir()
+	local names = {}
+	if listfiles then
+		local ok, files = pcall(listfiles, ROOT_DIR)
+		if ok and type(files) == "table" then
+			for _, fp in ipairs(files) do
+				local fname = tostring(fp):match("([^/\\]+)%.json$")
+				if fname and fname ~= "" then
+					table.insert(names, fname)
+				end
+			end
+		end
+	end
+	table.sort(names)
+	return names
+end
+
+local function buildPayload()
+	return {
+		cfg = cfg,
+		active = db.active,
+		macros = db.macros
+	}
+end
+
+local function applyPayload(d)
+	if type(d) ~= "table" then return false end
+	local fresh = defaultCfg()
+	for k, v in pairs(d.cfg or {}) do
+		if fresh[k] ~= nil then
+			fresh[k] = v
+		end
+	end
+	-- Tránh tự bật lại các auto gây click khi vừa load file cũ
+	fresh.x2 = false
+	fresh.x3 = false
+	fresh.skip = false
+	fresh.autoDiff = false
+	cfg = fresh
+	if type(d.macros) == "table" then
+		db.macros = d.macros
+	elseif type(d.macro) == "table" then
+		db.macros[db.active or "alo"] = d.macro
+	end
+	if d.active and db.macros[d.active] then
+		db.active = d.active
+	end
+	return true
+end
+
+local function saveMeta()
+	if writefile then
+		pcall(writefile, META_FILE, HS:JSONEncode({
+			cfg = cfg,
+			active = db.active,
+			autoload = db.autoload,
+			selectedConfig = db.selectedConfig,
+			macros = db.macros
+		}))
+	end
+end
+
+local function saveNamedConfig(name)
+	if not writefile then return false end
+	ensureDir()
+	local ok = pcall(writefile, configPath(name), HS:JSONEncode(buildPayload()))
+	if ok then
+		db.selectedConfig = name
+		saveMeta()
+	end
+	return ok
+end
+
+local function loadNamedConfig(name)
+	if not name or name == "" or not isfile then return false end
+	local p = configPath(name)
+	if not isfile(p) then return false end
+	local ok, raw = pcall(readfile, p)
+	if not ok or not raw then return false end
+	local ok2, decoded = pcall(function() return HS:JSONDecode(raw) end)
+	if not ok2 or not applyPayload(decoded) then return false end
+	db.selectedConfig = name
+	saveMeta()
+	return true
+end
+
+local function deleteNamedConfig(name)
+	if not name or name == "" or not delfile or not isfile then return false end
+	local p = configPath(name)
+	if not isfile(p) then return false end
+	local ok = pcall(delfile, p)
+	if ok then
+		if db.selectedConfig == name then db.selectedConfig = "" end
+		if db.autoload == name then db.autoload = "" end
+		saveMeta()
+	end
+	return ok
+end
+
+if isfile and isfile(META_FILE) then
+	pcall(function()
+		local d = HS:JSONDecode(readfile(META_FILE))
+		if type(d) == "table" then
+			applyPayload(d)
+			if type(d.autoload) == "string" then db.autoload = d.autoload end
+			if type(d.selectedConfig) == "string" then db.selectedConfig = d.selectedConfig end
+		end
+	end)
+end
+
+if db.autoload and db.autoload ~= "" then
+	loadNamedConfig(db.autoload)
+end
+
+local function getDiff() return DIFFICULTIES[cfg.diffIndex] or "Easy" end
+local function getGameMode() return GAME_MODES[cfg.modeIndex] or "Normal" end
+local function getMap() return MAPS[cfg.mapIndex] or "Santa's Showdown" end
+local function getMapMode() return MAP_MODES[cfg.mapModeIndex] or "Classic" end
+local function getSummonType() return SUMMON_TYPES[cfg.summonTypeIndex] or "Single" end
+local function getMacro()
+	db.active = db.active or "alo"
+	db.macros[db.active] = db.macros[db.active] or {}
+	return db.macros[db.active]
+end
+
+local function save()
+	saveMeta()
+	if db.selectedConfig and db.selectedConfig ~= "" and cfg.autoSave then
+		saveNamedConfig(db.selectedConfig)
+	end
+end
+
+local OCEAN = {
+	bgMain = Color3.fromRGB(7, 24, 41),
+	bgSide = Color3.fromRGB(4, 15, 27),
+	bgTop = Color3.fromRGB(3, 11, 21),
+	bgCard = Color3.fromRGB(10, 33, 55),
+	bgRow = Color3.fromRGB(14, 43, 70),
+	bgInput = Color3.fromRGB(6, 20, 35),
+	stroke = Color3.fromRGB(22, 92, 134),
+	accent = Color3.fromRGB(46, 232, 214),
+	onBg = Color3.fromRGB(138, 92, 246),
+	onKnob = Color3.fromRGB(245, 242, 255),
+	offBg = Color3.fromRGB(22, 48, 72),
+	txt = Color3.fromRGB(232, 248, 255),
+	sub = Color3.fromRGB(126, 194, 220)
+}
+
+local par = (gethui and gethui()) or pg
+for _, n in ipairs({"SXH_Hub", "SXH_Blackout", "SXH_Puck", "SXH_Toast"}) do
+	local o = par:FindFirstChild(n)
+	if o then o:Destroy() end
+end
+
+local function makeGui(name, order)
+	local g = Instance.new("ScreenGui")
+	g.Name = name
+	g.ResetOnSpawn = false
+	g.IgnoreGuiInset = true
+	g.DisplayOrder = order
+	g.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	g.Parent = par
+	return g
+end
+
+local blkGui = makeGui("SXH_Blackout", 997)
+local toastGui = makeGui("SXH_Toast", 1001)
+local hubGui = makeGui("SXH_Hub", 999)
+local puckGui = makeGui("SXH_Puck", 1000)
+
+local blkFrame = Instance.new("Frame", blkGui)
+blkFrame.Size = UDim2.new(1, 0, 1, 0)
+blkFrame.BackgroundColor3 = Color3.fromRGB(2, 9, 18)
+blkFrame.BorderSizePixel = 0
+blkFrame.Visible = cfg.blk
+
+local toastBox = Instance.new("Frame", toastGui)
+toastBox.Size = UDim2.new(0, 236, 0, 48)
+toastBox.Position = UDim2.new(1, -248, 0, 12)
+toastBox.BackgroundColor3 = OCEAN.bgCard
+toastBox.Visible = false
+Instance.new("UICorner", toastBox).CornerRadius = UDim.new(0, 6)
+local tStroke = Instance.new("UIStroke", toastBox)
+tStroke.Color = OCEAN.accent
+tStroke.Thickness = 1
+
+local toastTitle = Instance.new("TextLabel", toastBox)
+toastTitle.Size = UDim2.new(1, -12, 0, 18)
+toastTitle.Position = UDim2.new(0, 6, 0, 4)
+toastTitle.BackgroundTransparency = 1
+toastTitle.Font = Enum.Font.GothamBold
+toastTitle.TextSize = 11
+toastTitle.TextXAlignment = Enum.TextXAlignment.Left
+toastTitle.TextColor3 = OCEAN.txt
+toastTitle.Text = "Config"
+
+local toastMsg = Instance.new("TextLabel", toastBox)
+toastMsg.Size = UDim2.new(1, -12, 0, 20)
+toastMsg.Position = UDim2.new(0, 6, 0, 22)
+toastMsg.BackgroundTransparency = 1
+toastMsg.Font = Enum.Font.Gotham
+toastMsg.TextSize = 11
+toastMsg.TextXAlignment = Enum.TextXAlignment.Left
+toastMsg.TextColor3 = OCEAN.sub
+toastMsg.Text = ""
+
+local toastToken = 0
+local function notify(head, msg)
+	toastToken += 1
+	local cur = toastToken
+	toastTitle.Text = head
+	toastMsg.Text = msg
+	toastBox.Visible = true
+	task.delay(3.0, function()
+		if toastToken == cur and toastBox then
+			toastBox.Visible = false
+		end
+	end)
+end
+
+local puck = Instance.new("TextButton", puckGui)
+puck.Name = "SeaPuck"
+puck.Size = UDim2.new(0, 48, 0, 48)
+puck.Position = UDim2.new(0, 14, 0.5, -24)
+puck.BackgroundColor3 = OCEAN.bgTop
+puck.Text = "SEA"
+puck.Font = Enum.Font.GothamBold
+puck.TextSize = 12
+puck.TextColor3 = OCEAN.accent
+puck.AutoButtonColor = false
+Instance.new("UICorner", puck).CornerRadius = UDim.new(1, 0)
+local puckStroke = Instance.new("UIStroke", puck)
+puckStroke.Color = OCEAN.accent
+puckStroke.Thickness = 2
+
+local main = Instance.new("Frame", hubGui)
+main.Name = "MainHub"
+main.Size = UDim2.new(0, 560, 0, 316)
+main.Position = UDim2.new(0.5, -280, 0.5, -158)
+main.BackgroundColor3 = OCEAN.bgMain
+main.Visible = false
+Instance.new("UICorner", main).CornerRadius = UDim.new(0, 8)
+local mainStroke = Instance.new("UIStroke", main)
+mainStroke.Color = OCEAN.stroke
+mainStroke.Thickness = 1.5
+
+local topBar = Instance.new("Frame", main)
+topBar.Size = UDim2.new(1, 0, 0, 34)
+topBar.BackgroundColor3 = OCEAN.bgTop
+Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 8)
+
+local function makeTopBtn(text, xPos, width, colorTxt, cb)
+	local b = Instance.new("TextButton", topBar)
+	b.Size = UDim2.new(0, width, 0, 22)
+	b.Position = UDim2.new(0, xPos, 0.5, -11)
+	b.BackgroundColor3 = OCEAN.bgRow
+	b.Text = text
+	b.Font = Enum.Font.GothamBold
+	b.TextSize = 11
+	b.TextColor3 = colorTxt or OCEAN.txt
+	Instance.new("UICorner", b).CornerRadius = UDim.new(0, 5)
+	b.MouseButton1Click:Connect(function() cb(b) end)
+	return b
+end
+
+local locked = false
+makeTopBtn("Lock", 66, 40, OCEAN.txt, function(b)
+	locked = not locked
+	b.TextColor3 = locked and OCEAN.accent or OCEAN.txt
+	notify("Hub", locked and "Locked hub position." or "Unlocked hub position.")
+end)
+
+local searchBox = Instance.new("TextBox", topBar)
+searchBox.Size = UDim2.new(0, 310, 0, 22)
+searchBox.Position = UDim2.new(0, 114, 0.5, -11)
+searchBox.BackgroundColor3 = OCEAN.bgInput
+searchBox.PlaceholderText = "Search"
+searchBox.PlaceholderColor3 = OCEAN.sub
+searchBox.Text = ""
+searchBox.TextColor3 = OCEAN.txt
+searchBox.Font = Enum.Font.Gotham
+searchBox.TextSize = 11
+searchBox.ClearTextOnFocus = false
+Instance.new("UICorner", searchBox).CornerRadius = UDim.new(0, 5)
+
+local closeBtn = Instance.new("TextButton", topBar)
+closeBtn.Size = UDim2.new(0, 24, 0, 22)
+closeBtn.Position = UDim2.new(1, -30, 0.5, -11)
+closeBtn.BackgroundColor3 = OCEAN.bgRow
+closeBtn.Text = "X"
+closeBtn.Font = Enum.Font.GothamBold
+closeBtn.TextSize = 11
+closeBtn.TextColor3 = OCEAN.txt
+Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 5)
+
+local rec, play, armed, t0 = false, false, false, 0
+
+local function stopAllAutos()
+	cfg.x2 = false
+	cfg.x3 = false
+	cfg.skip = false
+	cfg.autoDiff = false
+	cfg.blk = false
+	cfg.r3d = false
+	rec = false
+	play = false
+	armed = false
+	blkFrame.Visible = false
+	pcall(RS.Set3dRenderingEnabled, RS, true)
+end
+
+local function setHubVisible(v)
+	main.Visible = v
+	if v then
+		puck.BackgroundColor3 = OCEAN.accent
+		puck.TextColor3 = OCEAN.bgTop
+	else
+		puck.BackgroundColor3 = OCEAN.bgTop
+		puck.TextColor3 = OCEAN.accent
+	end
+end
+
+makeTopBtn("Toggle", 10, 50, OCEAN.accent, function()
+	setHubVisible(false)
+end)
+
+closeBtn.MouseButton1Click:Connect(function()
+	stopAllAutos()
+	hubGui:Destroy()
+	blkGui:Destroy()
+	puckGui:Destroy()
+	toastGui:Destroy()
+end)
+
+local function attachDrag(handle, target, onTap)
+	local downPos, startPos, dragging, moved
+	handle.InputBegan:Connect(function(i)
+		if locked and target == main then return end
+		if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then
+			downPos = i.Position
+			startPos = target.Position
+			dragging = true
+			moved = false
+			i.Changed:Connect(function()
+				if i.UserInputState == Enum.UserInputState.End then
+					dragging = false
+					if not moved and onTap then onTap() end
+				end
+			end)
+		end
+	end)
+	UIS.InputChanged:Connect(function(i)
+		if dragging and (i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseMovement) then
+			local delta = i.Position - downPos
+			if delta.Magnitude > 6 then moved = true end
+			target.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+		end
+	end)
+end
+
+attachDrag(puck, puck, function()
+	setHubVisible(not main.Visible)
+end)
+attachDrag(topBar, main)
+
+local side = Instance.new("Frame", main)
+side.Size = UDim2.new(0, 128, 1, -54)
+side.Position = UDim2.new(0, 0, 0, 34)
+side.BackgroundColor3 = OCEAN.bgSide
+
+local sideList = Instance.new("UIListLayout", side)
+sideList.Padding = UDim.new(0, 2)
+sideList.SortOrder = Enum.SortOrder.LayoutOrder
+
+local footer = Instance.new("TextLabel", main)
+footer.Size = UDim2.new(1, -12, 0, 18)
+footer.Position = UDim2.new(0, 6, 1, -20)
+footer.BackgroundTransparency = 1
+footer.Font = Enum.Font.Gotham
+footer.TextSize = 10
+footer.TextXAlignment = Enum.TextXAlignment.Left
+footer.TextColor3 = OCEAN.sub
+footer.Text = "Sea X HuuViet  |  Ocean Hub" .. (db.autoload ~= "" and ("  |  Autoload: " .. db.autoload) or "")
+
+local contentArea = Instance.new("Frame", main)
+contentArea.Size = UDim2.new(1, -134, 1, -56)
+contentArea.Position = UDim2.new(0, 132, 0, 36)
+contentArea.BackgroundTransparency = 1
+
+local pages = {}
+local tabBtns = {}
+local searchableRows = {}
+local toggleUpdaters = {}
+local dropdownRefreshers = {}
+local inputRefreshers = {}
+
+local function syncAllUI()
+	blkFrame.Visible = cfg.blk
+	pcall(RS.Set3dRenderingEnabled, RS, not cfg.r3d)
+	for k, fn in pairs(toggleUpdaters) do
+		if cfg[k] ~= nil then fn(cfg[k]) end
+	end
+	for _, fn in ipairs(dropdownRefreshers) do
+		pcall(fn)
+	end
+	for _, fn in ipairs(inputRefreshers) do
+		pcall(fn)
+	end
+	footer.Text = "Sea X HuuViet  |  Ocean Hub" .. (db.autoload ~= "" and ("  |  Autoload: " .. db.autoload) or "")
+end
+
+local function createTab(name)
+	local page = Instance.new("ScrollingFrame", contentArea)
+	page.Size = UDim2.new(1, 0, 1, 0)
+	page.BackgroundTransparency = 1
+	page.ScrollBarThickness = 3
+	page.ScrollBarImageColor3 = OCEAN.accent
+	page.Visible = false
+	page.CanvasSize = UDim2.new(0, 0, 0, 0)
+
+	local leftCol = Instance.new("Frame", page)
+	leftCol.Name = "Left"
+	leftCol.Size = UDim2.new(0.49, 0, 0, 10)
+	leftCol.Position = UDim2.new(0.005, 0, 0, 0)
+	leftCol.BackgroundTransparency = 1
+	local lLeft = Instance.new("UIListLayout", leftCol)
+	lLeft.Padding = UDim.new(0, 8)
+	lLeft.SortOrder = Enum.SortOrder.LayoutOrder
+
+	local rightCol = Instance.new("Frame", page)
+	rightCol.Name = "Right"
+	rightCol.Size = UDim2.new(0.49, 0, 0, 10)
+	rightCol.Position = UDim2.new(0.505, 0, 0, 0)
+	rightCol.BackgroundTransparency = 1
+	local lRight = Instance.new("UIListLayout", rightCol)
+	lRight.Padding = UDim.new(0, 8)
+	lRight.SortOrder = Enum.SortOrder.LayoutOrder
+
+	local function recalc()
+		local h = math.max(lLeft.AbsoluteContentSize.Y, lRight.AbsoluteContentSize.Y) + 16
+		page.CanvasSize = UDim2.new(0, 0, 0, h)
+	end
+	lLeft:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(recalc)
+	lRight:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(recalc)
+
+	local btn = Instance.new("TextButton", side)
+	btn.Size = UDim2.new(1, -8, 0, 28)
+	btn.Position = UDim2.new(0, 4, 0, 0)
+	btn.BackgroundColor3 = OCEAN.bgRow
+	btn.BackgroundTransparency = 1
+	btn.Text = "   " .. name
+	btn.Font = Enum.Font.GothamMedium
+	btn.TextSize = 11
+	btn.TextXAlignment = Enum.TextXAlignment.Left
+	btn.TextColor3 = OCEAN.sub
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 5)
+
+	btn.MouseButton1Click:Connect(function()
+		for k, p in pairs(pages) do p.Visible = (k == name) end
+		for k, b in pairs(tabBtns) do
+			local active = (k == name)
+			b.BackgroundTransparency = active and 0 or 1
+			b.TextColor3 = active and OCEAN.accent or OCEAN.sub
+		end
+	end)
+
+	pages[name] = page
+	tabBtns[name] = btn
+	return leftCol, rightCol, page
+end
+
+local function createCard(col, titleText, orderNum)
+	local card = Instance.new("Frame", col)
+	card.LayoutOrder = orderNum or 1
+	card.Size = UDim2.new(1, 0, 0, 40)
+	card.BackgroundColor3 = OCEAN.bgCard
+	Instance.new("UICorner", card).CornerRadius = UDim.new(0, 6)
+	local st = Instance.new("UIStroke", card)
+	st.Color = OCEAN.stroke
+	st.Thickness = 1
+
+	local header = Instance.new("TextButton", card)
+	header.Size = UDim2.new(1, -12, 0, 24)
+	header.Position = UDim2.new(0, 6, 0, 2)
+	header.BackgroundTransparency = 1
+	header.Text = "  " .. titleText
+	header.Font = Enum.Font.GothamBold
+	header.TextSize = 11
+	header.TextXAlignment = Enum.TextXAlignment.Left
+	header.TextColor3 = OCEAN.txt
+
+	local arrow = Instance.new("TextLabel", header)
+	arrow.Size = UDim2.new(0, 18, 1, 0)
+	arrow.Position = UDim2.new(1, -18, 0, 0)
+	arrow.BackgroundTransparency = 1
+	arrow.Text = "v"
+	arrow.Font = Enum.Font.GothamBold
+	arrow.TextSize = 11
+	arrow.TextColor3 = OCEAN.sub
+
+	local items = Instance.new("Frame", card)
+	items.Name = "Items"
+	items.Size = UDim2.new(1, -12, 0, 10)
+	items.Position = UDim2.new(0, 6, 0, 28)
+	items.BackgroundTransparency = 1
+
+	local list = Instance.new("UIListLayout", items)
+	list.Padding = UDim.new(0, 5)
+	list.SortOrder = Enum.SortOrder.LayoutOrder
+
+	local function syncHeight()
+		if items.Visible then
+			card.Size = UDim2.new(1, 0, 0, list.AbsoluteContentSize.Y + 36)
+		else
+			card.Size = UDim2.new(1, 0, 0, 30)
+		end
+	end
+	list:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(syncHeight)
+
+	header.MouseButton1Click:Connect(function()
+		items.Visible = not items.Visible
+		arrow.Text = items.Visible and "v" or ">"
+		syncHeight()
+	end)
+
+	return items, syncHeight
+end
+
+local function addToggle(parent, labelText, cfgKey, orderNum, onChange)
+	local row = Instance.new("Frame", parent)
+	row.LayoutOrder = orderNum or 1
+	row.Size = UDim2.new(1, 0, 0, 22)
+	row.BackgroundTransparency = 1
+
+	local lbl = Instance.new("TextLabel", row)
+	lbl.Size = UDim2.new(1, -44, 1, 0)
+	lbl.BackgroundTransparency = 1
+	lbl.Text = labelText
+	lbl.Font = Enum.Font.Gotham
+	lbl.TextSize = 11
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.TextColor3 = OCEAN.txt
+
+	local pill = Instance.new("TextButton", row)
+	pill.Size = UDim2.new(0, 34, 0, 16)
+	pill.Position = UDim2.new(1, -36, 0.5, -8)
+	pill.Text = ""
+	pill.AutoButtonColor = false
+	Instance.new("UICorner", pill).CornerRadius = UDim.new(1, 0)
+
+	local knob = Instance.new("Frame", pill)
+	knob.Size = UDim2.new(0, 12, 0, 12)
+	knob.BackgroundColor3 = OCEAN.onKnob
+	Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
+
+	local function paint(val)
+		local on = val == true
+		pill.BackgroundColor3 = on and OCEAN.onBg or OCEAN.offBg
+		knob.Position = on and UDim2.new(1, -14, 0.5, -6) or UDim2.new(0, 2, 0.5, -6)
+	end
+	paint(cfgKey and cfg[cfgKey] or false)
+
+	if cfgKey then
+		toggleUpdaters[cfgKey] = paint
+	end
+
+	local debouncing = false
+	pill.MouseButton1Click:Connect(function()
+		if debouncing then return end
+		debouncing = true
+		task.delay(0.2, function() debouncing = false end)
+
+		local nextVal = cfgKey and (not (cfg[cfgKey] == true)) or true
+		if cfgKey then cfg[cfgKey] = nextVal end
+		paint(nextVal)
+		if onChange then onChange(nextVal, paint) end
+		if cfg.autoSave and cfgKey ~= "autoSave" then save() end
+	end)
+
+	searchableRows[#searchableRows + 1] = {key = string.lower(labelText), frame = row}
+	return row, paint
+end
+
+local function addDropdown(parent, labelText, getValText, cycleCb, orderNum)
+	local block = Instance.new("Frame", parent)
+	block.LayoutOrder = orderNum or 1
+	block.Size = UDim2.new(1, 0, 0, 38)
+	block.BackgroundTransparency = 1
+
+	local lbl = Instance.new("TextLabel", block)
+	lbl.Size = UDim2.new(1, 0, 0, 15)
+	lbl.BackgroundTransparency = 1
+	lbl.Text = labelText
+	lbl.Font = Enum.Font.Gotham
+	lbl.TextSize = 11
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.TextColor3 = OCEAN.txt
+
+	local box = Instance.new("TextButton", block)
+	box.Size = UDim2.new(1, 0, 0, 20)
+	box.Position = UDim2.new(0, 0, 0, 17)
+	box.BackgroundColor3 = OCEAN.bgInput
+	box.Text = "  " .. tostring(getValText())
+	box.Font = Enum.Font.Gotham
+	box.TextSize = 11
+	box.TextXAlignment = Enum.TextXAlignment.Left
+	box.TextColor3 = OCEAN.txt
+	Instance.new("UICorner", box).CornerRadius = UDim.new(0, 5)
+	local st = Instance.new("UIStroke", box)
+	st.Color = OCEAN.stroke
+	st.Thickness = 1
+
+	local function refresh()
+		box.Text = "  " .. tostring(getValText())
+	end
+	table.insert(dropdownRefreshers, refresh)
+
+	box.MouseButton1Click:Connect(function()
+		if cycleCb then cycleCb(refresh) end
+		refresh()
+		if cfg.autoSave then save() end
+	end)
+
+	searchableRows[#searchableRows + 1] = {key = string.lower(labelText), frame = block}
+	return block, refresh
+end
+
+local function addNumberInput(parent, labelText, cfgKey, orderNum)
+	local block = Instance.new("Frame", parent)
+	block.LayoutOrder = orderNum or 1
+	block.Size = UDim2.new(1, 0, 0, 38)
+	block.BackgroundTransparency = 1
+
+	local lbl = Instance.new("TextLabel", block)
+	lbl.Size = UDim2.new(1, 0, 0, 15)
+	lbl.BackgroundTransparency = 1
+	lbl.Text = labelText
+	lbl.Font = Enum.Font.Gotham
+	lbl.TextSize = 11
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.TextColor3 = OCEAN.txt
+
+	local tb = Instance.new("TextBox", block)
+	tb.Size = UDim2.new(1, 0, 0, 20)
+	tb.Position = UDim2.new(0, 0, 0, 17)
+	tb.BackgroundColor3 = OCEAN.bgInput
+	tb.Text = tostring(cfg[cfgKey] or 0)
+	tb.Font = Enum.Font.Gotham
+	tb.TextSize = 11
+	tb.TextXAlignment = Enum.TextXAlignment.Left
+	tb.TextColor3 = OCEAN.txt
+	tb.ClearTextOnFocus = false
+	Instance.new("UICorner", tb).CornerRadius = UDim.new(0, 5)
+	local st = Instance.new("UIStroke", tb)
+	st.Color = OCEAN.stroke
+	st.Thickness = 1
+
+	table.insert(inputRefreshers, function()
+		tb.Text = tostring(cfg[cfgKey] or 0)
+	end)
+
+	tb.FocusLost:Connect(function()
+		local n = tonumber(tb.Text)
+		cfg[cfgKey] = n and math.max(0, math.floor(n)) or 0
+		tb.Text = tostring(cfg[cfgKey])
+		if cfg.autoSave then save() end
+	end)
+
+	searchableRows[#searchableRows + 1] = {key = string.lower(labelText), frame = block}
+	return block, tb
+end
+
+local function addActionBtn(parent, text, orderNum, cb)
+	local b = Instance.new("TextButton", parent)
+	b.LayoutOrder = orderNum or 1
+	b.Size = UDim2.new(1, 0, 0, 22)
+	b.BackgroundColor3 = OCEAN.bgRow
+	b.Text = text
+	b.Font = Enum.Font.GothamBold
+	b.TextSize = 11
+	b.TextColor3 = OCEAN.txt
+	Instance.new("UICorner", b).CornerRadius = UDim.new(0, 5)
+	local st = Instance.new("UIStroke", b)
+	st.Color = OCEAN.stroke
+	st.Thickness = 1
+	b.MouseButton1Click:Connect(function() cb(b) end)
+	return b
+end
+
+local mLeft, mRight = createTab("Main")
+local cMatch = createCard(mLeft, "Match", 1)
+addToggle(cMatch, "Auto Skip Cutscene", "skipCutscene", 1)
+addToggle(cMatch, "Auto Skip", "skip", 2)
+addNumberInput(cMatch, "Stop Skip At Wave", "stopSkipWave", 3)
+addToggle(cMatch, "Auto 2x Speed", "x2", 4, function(v)
+	if v and cfg.x3 then cfg.x3 = false; if toggleUpdaters.x3 then toggleUpdaters.x3(false) end end
+end)
+addToggle(cMatch, "Auto 3x Speed", "x3", 5, function(v)
+	if v and cfg.x2 then cfg.x2 = false; if toggleUpdaters.x2 then toggleUpdaters.x2(false) end end
+end)
+addToggle(cMatch, "Auto Replace Eaten Units", "autoReplaceEaten", 6)
+addToggle(cMatch, "Auto Ability", "autoAbility", 7)
+addToggle(cMatch, "Auto Play Again", "autoPlayAgain", 8)
+
+local cPlayer = createCard(mRight, "Player", 1)
+addToggle(cPlayer, "Auto Follow Enemy", "autoFollow", 1)
+addToggle(cPlayer, "Auto Beggar", "autoBeggar", 2)
+addToggle(cPlayer, "Auto Bump Trade", "autoBumpTrade", 3)
+
+local cPerf = createCard(mRight, "Performance", 2)
+addToggle(cPerf, "Auto Delete Enemy", "autoDeleteEnemy", 1)
+addToggle(cPerf, "Enable Blackscreen", "blk", 2, function(v) blkFrame.Visible = v end)
+addToggle(cPerf, "Disable 3D Rendering", "r3d", 3, function(v) pcall(RS.Set3dRenderingEnabled, RS, not v) end)
+addToggle(cPerf, "Enable Low Performance", "lowPerf", 4)
+
+local aLeft, aRight = createTab("Auto Mode")
+local cLobby = createCard(aLeft, "Lobby", 1)
+addDropdown(cLobby, "Difficulty", getDiff, function()
+	cfg.diffIndex = (cfg.diffIndex % #DIFFICULTIES) + 1
+end, 1)
+addToggle(cLobby, "Auto Difficulty", "autoDiff", 2)
+addDropdown(cLobby, "Game Mode", getGameMode, function()
+	cfg.modeIndex = (cfg.modeIndex % #GAME_MODES) + 1
+end, 3)
+addDropdown(cLobby, "Map", getMap, function()
+	cfg.mapIndex = (cfg.mapIndex % #MAPS) + 1
+end, 4)
+addDropdown(cLobby, "Map Mode", getMapMode, function()
+	cfg.mapModeIndex = (cfg.mapModeIndex % #MAP_MODES) + 1
+end, 5)
+addToggle(cLobby, "Auto Join Map", "autoJoinMap", 6)
+
+local cPlay = createCard(aRight, "Auto Play", 1)
+addToggle(cPlay, "Auto Play Garden", "autoPlayGarden", 1)
+addToggle(cPlay, "Auto Play Volcano", "autoPlayVolcano", 2)
+addToggle(cPlay, "Auto Play Graveyard", "autoPlayGraveyard", 3)
+
+local cSell = createCard(aRight, "Auto Sell", 2)
+addNumberInput(cSell, "Sell At Wave", "sellAtWave", 1)
+addToggle(cSell, "Auto Sell Placed Units", "autoSellPlaced", 2)
+
+local sLeft, sRight = createTab("Shop")
+local cSummon = createCard(sLeft, "Summon", 1)
+addToggle(cSummon, "Auto Summon Unit", "autoSummon", 1)
+addDropdown(cSummon, "Buy Type", getSummonType, function()
+	cfg.summonTypeIndex = (cfg.summonTypeIndex % #SUMMON_TYPES) + 1
+end, 2)
+
+local cBanUnit = createCard(sRight, "Ban / Unban Units", 1)
+addActionBtn(cBanUnit, "Refresh Units", 1, function()
+	notify("Shop", "Refreshed unit list.")
+end)
+
+local mcLeft, mcRight = createTab("Macro")
+local cFiles = createCard(mcLeft, "Files", 1)
+
+local refreshSelectedMacro
+_, refreshSelectedMacro = addDropdown(cFiles, "Selected Macro", function()
+	return db.active
+end, function()
+	local names = {}
+	for k in pairs(db.macros) do table.insert(names, k) end
+	table.sort(names)
+	if #names > 0 then
+		local idx = 1
+		for i, nm in ipairs(names) do
+			if nm == db.active then idx = i break end
+		end
+		db.active = names[(idx % #names) + 1]
+	end
+end, 1)
+
+local btnPair = Instance.new("Frame", cFiles)
+btnPair.LayoutOrder = 2
+btnPair.Size = UDim2.new(1, 0, 0, 22)
+btnPair.BackgroundTransparency = 1
+
+local refreshBtn = Instance.new("TextButton", btnPair)
+refreshBtn.Size = UDim2.new(0.48, 0, 1, 0)
+refreshBtn.BackgroundColor3 = OCEAN.bgRow
+refreshBtn.Text = "Refresh List"
+refreshBtn.Font = Enum.Font.Gotham
+refreshBtn.TextSize = 10
+refreshBtn.TextColor3 = OCEAN.txt
+Instance.new("UICorner", refreshBtn).CornerRadius = UDim.new(0, 5)
+
+local delBtn = Instance.new("TextButton", btnPair)
+delBtn.Size = UDim2.new(0.48, 0, 1, 0)
+delBtn.Position = UDim2.new(0.52, 0, 0, 0)
+delBtn.BackgroundColor3 = OCEAN.bgRow
+delBtn.Text = "Delete"
+delBtn.Font = Enum.Font.Gotham
+delBtn.TextSize = 10
+delBtn.TextColor3 = OCEAN.txt
+Instance.new("UICorner", delBtn).CornerRadius = UDim.new(0, 5)
+
+local newFileBlock = Instance.new("Frame", cFiles)
+newFileBlock.LayoutOrder = 3
+newFileBlock.Size = UDim2.new(1, 0, 0, 38)
+newFileBlock.BackgroundTransparency = 1
+
+local newFileLbl = Instance.new("TextLabel", newFileBlock)
+newFileLbl.Size = UDim2.new(1, 0, 0, 15)
+newFileLbl.BackgroundTransparency = 1
+newFileLbl.Text = "New File Name"
+newFileLbl.Font = Enum.Font.Gotham
+newFileLbl.TextSize = 11
+newFileLbl.TextXAlignment = Enum.TextXAlignment.Left
+newFileLbl.TextColor3 = OCEAN.txt
+
+local newFileBox = Instance.new("TextBox", newFileBlock)
+newFileBox.Size = UDim2.new(1, 0, 0, 20)
+newFileBox.Position = UDim2.new(0, 0, 0, 17)
+newFileBox.BackgroundColor3 = OCEAN.bgInput
+newFileBox.Text = ""
+newFileBox.PlaceholderText = "Enter macro name..."
+newFileBox.PlaceholderColor3 = OCEAN.sub
+newFileBox.Font = Enum.Font.Gotham
+newFileBox.TextSize = 11
+newFileBox.TextXAlignment = Enum.TextXAlignment.Left
+newFileBox.TextColor3 = OCEAN.txt
+newFileBox.ClearTextOnFocus = false
+Instance.new("UICorner", newFileBox).CornerRadius = UDim.new(0, 5)
+local nfStroke = Instance.new("UIStroke", newFileBox)
+nfStroke.Color = OCEAN.stroke
+nfStroke.Thickness = 1
+
+addActionBtn(cFiles, "Create Macro File", 4, function()
+	local name = sanitizeName(newFileBox.Text)
+	if name == "" then
+		notify("Macro", "Please enter a file name first.")
+		return
+	end
+	db.macros[name] = db.macros[name] or {}
+	db.active = name
+	newFileBox.Text = ""
+	refreshSelectedMacro()
+	saveMeta()
+	notify("Macro", "Successfully created file!")
+end)
+
+refreshBtn.MouseButton1Click:Connect(function()
+	refreshSelectedMacro()
+	notify("Macro", "Refreshed macro list.")
+end)
+
+delBtn.MouseButton1Click:Connect(function()
+	if db.active ~= "alo" then
+		local old = db.active
+		db.macros[old] = nil
+		db.active = "alo"
+		db.macros["alo"] = db.macros["alo"] or {}
+		refreshSelectedMacro()
+		saveMeta()
+		notify("Macro", "Deleted macro: " .. old)
+	else
+		db.macros["alo"] = {}
+		saveMeta()
+		notify("Macro", "Cleared macro: alo")
+	end
+end)
+
+local cMapMacro = createCard(mcLeft, "Map Macros", 2)
+addDropdown(cMapMacro, "Current Map Macro", function()
+	return getMap() .. " -> " .. db.active
+end, nil, 1)
+
+local cRecPlay = createCard(mcRight, "Record / Play", 1)
+local paintRec, paintPlay
+
+_, paintRec = addToggle(cRecPlay, "Record Macro", nil, 1, function(v)
+	if not v then
+		rec = false
+		armed = false
+		if paintRec then paintRec(false) end
+		saveMeta()
+		notify("Macro", "Stopped recording (" .. #getMacro() .. " steps).")
+		return
+	end
+	if play then
+		if paintRec then paintRec(false) end
+		return
+	end
+	local wasInMatch = false
+	for _, o in ipairs(pg:GetDescendants()) do
+		if o:IsA("TextLabel") and o.Visible then
+			local tx = tostring(o.Text or "")
+			if tx:find("Đợt sóng") or tx:find("Wave") or tx:find("1/15") or tx:find("1/20") then
+				wasInMatch = true
+				break
+			end
+		end
+	end
+	if cfg.waitMatch and not wasInMatch then
+		armed = true
+		rec = false
+		notify("Macro", "Recording starts when the match begins.")
+	else
+		rec = true
+		armed = false
+		db.macros[db.active] = {}
+		t0 = tick()
+		notify("Macro", "Started recording macro.")
+	end
+end)
+
+_, paintPlay = addToggle(cRecPlay, "Play Macro", nil, 2, function(v)
+	if not v then
+		play = false
+		if paintPlay then paintPlay(false) end
+		notify("Macro", "Stopped macro playback.")
+		return
+	end
+	if rec or armed then
+		play = false
+		if paintPlay then paintPlay(false) end
+		return
+	end
+	local list = getMacro()
+	if #list == 0 then
+		play = false
+		if paintPlay then paintPlay(false) end
+		notify("Macro", "Selected macro is empty.")
+		return
+	end
+	play = true
+	notify("Macro", "Playing macro (" .. #list .. " steps).")
+	task.spawn(function()
+		repeat
+			local s0 = tick()
+			for _, step in ipairs(list) do
+				if not play or not hubGui.Parent then break end
+				local waitTime = (step.t or 0) - (tick() - s0)
+				if waitTime > 0 then task.wait(waitTime) end
+				if not play or not hubGui.Parent then break end
+				VIM:SendMouseButtonEvent(step.x, step.y, 0, true, game, 0)
+				task.wait(0.03)
+				VIM:SendMouseButtonEvent(step.x, step.y, 0, false, game, 0)
+			end
+			if play and cfg.loopMacro then task.wait(1) end
+		until not play or not cfg.loopMacro or not hubGui.Parent
+		play = false
+		if paintPlay then paintPlay(false) end
+	end)
+end)
+
+addToggle(cRecPlay, "Teleport Before Placing", "teleportBeforePlace", 3)
+addToggle(cRecPlay, "Loop Macro", "loopMacro", 4)
+addToggle(cRecPlay, "Only Unit Actions", "unitOnly", 5)
+
+local cTimeBase = createCard(mcRight, "Time-Based Settings", 2)
+addToggle(cTimeBase, "Placement Time-Based", "placementTimeBased", 1)
+addToggle(cTimeBase, "Sell Time-Based", "sellTimeBased", 2)
+addToggle(cTimeBase, "Ability Time-Based", "abilityTimeBased", 3)
+
+local abLeft, abRight = createTab("Anti Ban")
+local cProt = createCard(abLeft, "Protection", 1)
+addToggle(cProt, "Anti-AFK", "afk", 1)
+addToggle(cProt, "Anti Chat Ban Detector", "antiBan", 2)
+
+local cInfo = createCard(abRight, "Status", 1)
+addActionBtn(cInfo, "Check Protection Status", 1, function()
+	notify("Anti Ban", "Anti-AFK: " .. tostring(cfg.afk) .. " | Detector: " .. tostring(cfg.antiBan))
+end)
+
+local whLeft, _ = createTab("Webhook")
+local cWh = createCard(whLeft, "Discord Webhook", 1)
+local whRow = Instance.new("Frame", cWh)
+whRow.LayoutOrder = 1
+whRow.Size = UDim2.new(1, 0, 0, 38)
+whRow.BackgroundTransparency = 1
+local whLbl = Instance.new("TextLabel", whRow)
+whLbl.Size = UDim2.new(1, 0, 0, 15)
+whLbl.BackgroundTransparency = 1
+whLbl.Text = "Webhook URL"
+whLbl.Font = Enum.Font.Gotham
+whLbl.TextSize = 11
+whLbl.TextXAlignment = Enum.TextXAlignment.Left
+whLbl.TextColor3 = OCEAN.txt
+local whBox = Instance.new("TextBox", whRow)
+whBox.Size = UDim2.new(1, 0, 0, 20)
+whBox.Position = UDim2.new(0, 0, 0, 17)
+whBox.BackgroundColor3 = OCEAN.bgInput
+whBox.Text = cfg.webhookUrl or ""
+whBox.PlaceholderText = "https://discord.com/api/webhooks/..."
+whBox.PlaceholderColor3 = OCEAN.sub
+whBox.Font = Enum.Font.Gotham
+whBox.TextSize = 10
+whBox.TextColor3 = OCEAN.txt
+whBox.ClearTextOnFocus = false
+Instance.new("UICorner", whBox).CornerRadius = UDim.new(0, 5)
+table.insert(inputRefreshers, function()
+	whBox.Text = cfg.webhookUrl or ""
+end)
+whBox.FocusLost:Connect(function()
+	cfg.webhookUrl = whBox.Text
+	if cfg.autoSave then save() end
+end)
+addActionBtn(whLeft, "Save Webhook", 2, function()
+	cfg.webhookUrl = whBox.Text
+	save()
+	notify("Webhook", "Saved webhook URL.")
+end)
+
+local stLeft, stRight = createTab("Settings")
+local cCfg = createCard(stLeft, "Config File (SXH.json)", 1)
+addToggle(cCfg, "Auto Save Settings", "autoSave", 1)
+addActionBtn(cCfg, "Save Config Now", 2, function()
+	saveMeta()
+	if db.selectedConfig ~= "" then saveNamedConfig(db.selectedConfig) end
+	notify("Settings", "Saved config.")
+end)
+addActionBtn(cCfg, "Reset Defaults", 3, function()
+	stopAllAutos()
+	cfg = defaultCfg()
+	syncAllUI()
+	saveMeta()
+	notify("Settings", "Reset settings to default.")
+end)
+
+local cMgr = createCard(stRight, "Config Manager", 1)
+
+local cfgNameRow = Instance.new("Frame", cMgr)
+cfgNameRow.LayoutOrder = 1
+cfgNameRow.Size = UDim2.new(1, 0, 0, 38)
+cfgNameRow.BackgroundTransparency = 1
+
+local cfgNameLbl = Instance.new("TextLabel", cfgNameRow)
+cfgNameLbl.Size = UDim2.new(1, 0, 0, 15)
+cfgNameLbl.BackgroundTransparency = 1
+cfgNameLbl.Text = "Config name"
+cfgNameLbl.Font = Enum.Font.Gotham
+cfgNameLbl.TextSize = 11
+cfgNameLbl.TextXAlignment = Enum.TextXAlignment.Left
+cfgNameLbl.TextColor3 = OCEAN.txt
+
+local cfgNameBox = Instance.new("TextBox", cfgNameRow)
+cfgNameBox.Size = UDim2.new(1, 0, 0, 20)
+cfgNameBox.Position = UDim2.new(0, 0, 0, 17)
+cfgNameBox.BackgroundColor3 = OCEAN.bgInput
+cfgNameBox.Text = ""
+cfgNameBox.PlaceholderText = "---"
+cfgNameBox.PlaceholderColor3 = OCEAN.sub
+cfgNameBox.Font = Enum.Font.Gotham
+cfgNameBox.TextSize = 11
+cfgNameBox.TextXAlignment = Enum.TextXAlignment.Left
+cfgNameBox.TextColor3 = OCEAN.txt
+cfgNameBox.ClearTextOnFocus = false
+Instance.new("UICorner", cfgNameBox).CornerRadius = UDim.new(0, 5)
+local cnStroke = Instance.new("UIStroke", cfgNameBox)
+cnStroke.Color = OCEAN.stroke
+cnStroke.Thickness = 1
+
+local cachedConfigs = listConfigNames()
+local refreshConfigListBtn
+
+_, refreshConfigListBtn = addDropdown(cMgr, "Config list", function()
+	if not cachedConfigs or #cachedConfigs == 0 then
+		return "---"
+	end
+	if db.selectedConfig == "" or not table.find(cachedConfigs, db.selectedConfig) then
+		db.selectedConfig = cachedConfigs[1]
+	end
+	local tag = (db.autoload == db.selectedConfig) and " [AUTO]" or ""
+	return db.selectedConfig .. tag
+end, function()
+	cachedConfigs = listConfigNames()
+	if #cachedConfigs == 0 then
+		db.selectedConfig = ""
+		return
+	end
+	local idx = table.find(cachedConfigs, db.selectedConfig) or 0
+	db.selectedConfig = cachedConfigs[(idx % #cachedConfigs) + 1]
+	saveMeta()
+end, 2)
+
+local function reloadConfigList()
+	cachedConfigs = listConfigNames()
+	if #cachedConfigs > 0 then
+		if db.selectedConfig == "" or not table.find(cachedConfigs, db.selectedConfig) then
+			db.selectedConfig = (db.autoload ~= "" and table.find(cachedConfigs, db.autoload) and db.autoload) or cachedConfigs[1]
+		end
+	else
+		db.selectedConfig = ""
+	end
+	if refreshConfigListBtn then refreshConfigListBtn() end
+end
+
+addActionBtn(cMgr, "Create config", 3, function()
+	local clean = sanitizeName(cfgNameBox.Text)
+	if clean == "" then
+		notify("Config", "Enter a config name first.")
+		return
+	end
+	if saveNamedConfig(clean) then
+		cfgNameBox.Text = ""
+		reloadConfigList()
+		notify("Config", "Created config: " .. clean)
+	else
+		notify("Config", "Executor file API unavailable.")
+	end
+end)
+
+addActionBtn(cMgr, "Load config", 4, function()
+	local target = db.selectedConfig
+	if not target or target == "" then
+		notify("Config", "No config selected in list.")
+		return
+	end
+	if loadNamedConfig(target) then
+		syncAllUI()
+		notify("Config", "Loaded config: " .. target)
+	else
+		notify("Config", "Failed to load config: " .. target)
+	end
+end)
+
+addActionBtn(cMgr, "Overwrite config", 5, function()
+	local target = db.selectedConfig
+	if (not target or target == "") and cfgNameBox.Text ~= "" then
+		target = sanitizeName(cfgNameBox.Text)
+	end
+	if not target or target == "" then
+		notify("Config", "Select or type a config name to overwrite.")
+		return
+	end
+	if saveNamedConfig(target) then
+		reloadConfigList()
+		notify("Config", "Overwrote config: " .. target)
+	else
+		notify("Config", "Failed to overwrite config.")
+	end
+end)
+
+addActionBtn(cMgr, "Delete config", 6, function()
+	local target = db.selectedConfig
+	if not target or target == "" then
+		notify("Config", "No config selected to delete.")
+		return
+	end
+	if deleteNamedConfig(target) then
+		reloadConfigList()
+		notify("Config", "Deleted config: " .. target)
+	else
+		notify("Config", "Failed to delete config.")
+	end
+end)
+
+addActionBtn(cMgr, "Refresh list", 7, function()
+	reloadConfigList()
+	notify("Config", "Refreshed config list (" .. #cachedConfigs .. ").")
+end)
+
+addActionBtn(cMgr, "Set as autoload", 8, function()
+	local target = db.selectedConfig
+	if not target or target == "" then
+		notify("Config", "Select a config first.")
+		return
+	end
+	saveNamedConfig(target)
+	db.autoload = target
+	saveMeta()
+	syncAllUI()
+	notify("Config", "Set autoload: " .. target)
+end)
+
+searchBox:GetPropertyChangedSignal("Text"):Connect(function()
+	local q = string.lower(searchBox.Text or "")
+	for _, item in ipairs(searchableRows) do
+		if q == "" then
+			item.frame.Visible = true
+		else
+			item.frame.Visible = string.find(item.key, q, 1, true) ~= nil
+		end
+	end
+end)
+
+pages["Main"].Visible = true
+tabBtns["Main"].BackgroundTransparency = 0
+tabBtns["Main"].TextColor3 = OCEAN.accent
+reloadConfigList()
+syncAllUI()
+
+local function isMatchActive()
+	for _, o in ipairs(pg:GetDescendants()) do
+		if o:IsA("TextLabel") and o.Visible then
+			local txt = tostring(o.Text or "")
+			if txt:find("Đợt sóng") or txt:find("Wave") or txt:find("1/15") or txt:find("1/20") then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local function isInsideHubOrPuck(x, y)
+	if main.Visible then
+		local p, s = main.AbsolutePosition, main.AbsoluteSize
+		if x >= p.X and x <= p.X + s.X and y >= p.Y and y <= p.Y + s.Y then
+			return true
+		end
+	end
+	if puck.Visible then
+		local p, s = puck.AbsolutePosition, puck.AbsoluteSize
+		if x >= p.X and x <= p.X + s.X and y >= p.Y and y <= p.Y + s.Y then
+			return true
+		end
+	end
+	return false
+end
+
+local function isLargeModalOpen()
+	for _, o in ipairs(pg:GetDescendants()) do
+		if o:IsA("GuiObject") and o.Visible then
+			local n = string.lower(o.Name)
+			if n:find("shop") or n:find("summon") or n:find("setting") or n:find("level") then
+				if o.AbsoluteSize.X > 220 and o.AbsoluteSize.Y > 160 then
+					return true
+				end
+			end
+		end
+	end
+	return false
+end
+
+local function isUnitAction(x, y)
+	if not cfg.unitOnly then return true end
+	if isInsideHubOrPuck(x, y) then return false end
+	if isLargeModalOpen() then return false end
+
+	local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
+	if y >= vp.Y * 0.75 then
+		return true
+	end
+
+	if cam then
+		local ray = cam:ViewportPointToRay(x, y)
+		local params = RaycastParams.new()
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		if pl.Character then params.FilterDescendantsInstances = {pl.Character} end
+		local hit = WS:Raycast(ray.Origin, ray.Direction * 500, params)
+		if hit and hit.Instance then
+			local inst = hit.Instance
+			local model = inst:FindFirstAncestorOfClass("Model")
+			if model and model:FindFirstChildOfClass("Humanoid") then
+				return true
+			end
+			local hn = string.lower(inst.Name)
+			if hn:find("plot") or hn:find("tile") or hn:find("ground") or hn:find("map") or hn:find("base") or hn:find("lane") then
+				return true
+			end
+		end
+	end
+
+	for _, o in ipairs(pg:GetDescendants()) do
+		if o:IsA("GuiButton") and o.Visible then
+			local p1, p2 = o.AbsolutePosition, o.AbsolutePosition + o.AbsoluteSize
+			if x >= p1.X - 6 and x <= p2.X + 6 and y >= p1.Y - 6 and y <= p2.Y + 6 then
+				local txt = string.lower(o:IsA("TextButton") and o.Text or "")
+				if txt:find("upgrade") or txt:find("nâng") or txt:find("sell") or txt:find("bán") or txt:find("ability") or txt:find("skill") then
+					return true
+				end
+			end
+		end
+	end
+
+	return false
+end
+
+local lastRec = 0
+UIS.InputBegan:Connect(function(i)
+	if UIS:GetFocusedTextBox() then return end
+	local u = i.UserInputType
+	if u ~= Enum.UserInputType.Touch and u ~= Enum.UserInputType.MouseButton1 then return end
+
+	local x, y = i.Position.X, i.Position.Y
+
+	if armed and not rec and cfg.waitMatch then
+		if isMatchActive() then
+			rec = true
+			armed = false
+			db.macros[db.active] = {}
+			t0 = tick()
+			if paintRec then paintRec(true) end
+			notify("Macro", "Started recording macro.")
+		end
+		return
+	end
+
+	if not rec then return end
+	if tick() - lastRec < 0.08 then return end
+	if not isUnitAction(x, y) then return end
+
+	lastRec = tick()
+	local list = getMacro()
+	list[#list + 1] = {
+		t = tick() - t0,
+		x = x,
+		y = y
+	}
+end)
+
+task.spawn(function()
+	while hubGui.Parent do
+		local nowMatch = isMatchActive()
+		if armed and not rec and nowMatch then
+			rec = true
+			armed = false
+			db.macros[db.active] = {}
+			t0 = tick()
+			if paintRec then paintRec(true) end
+			notify("Macro", "Started recording macro.")
+		end
+		task.wait(0.35)
+	end
+end)
+
+local lastSkipBtn
+local function findBtnByText(t)
+	for _, o in ipairs(pg:GetDescendants()) do
+		if (o:IsA("TextLabel") or o:IsA("TextButton")) and o.Text == t and o.Visible then
+			local b = o:IsA("GuiButton") and o or o:FindFirstAncestorWhichIsA("GuiButton")
+			if b and b.Visible then return b end
+		end
+	end
+end
+
+local function fireGuiBtnSafely(b)
+	if not b or not b.Parent or not b.Visible then return end
+	if getconnections then
+		for _, sig in ipairs({b.Activated, b.MouseButton1Click}) do
+			local ok, cs = pcall(getconnections, sig)
+			if ok and type(cs) == "table" and #cs > 0 then
+				for _, c in ipairs(cs) do
+					pcall(function() c:Fire() end)
+				end
+				return
+			end
+		end
+	end
+end
+
+local function findSkipBtn()
+	local x = findBtnByText("x3")
+	if not x then return end
+	local best
+	for _, o in ipairs(pg:GetDescendants()) do
+		if o:IsA("GuiButton") and o.Visible and o ~= x
+			and math.abs(o.AbsolutePosition.Y - x.AbsolutePosition.Y) < 12
+			and o.AbsolutePosition.X > x.AbsolutePosition.X + x.AbsoluteSize.X - 4
+			and (not best or o.AbsolutePosition.X < best.AbsolutePosition.X) then
+			best = o
+		end
+	end
+	return best
+end
+
+local function findDiffBtn(name)
+	local target = string.lower(name)
+	for _, o in ipairs(pg:GetDescendants()) do
+		if o:IsA("GuiButton") and o.Visible then
+			local n = string.lower(o.Name)
+			local lbl = o:FindFirstChildWhichIsA("TextLabel", true)
+			local txt = string.lower((o:IsA("TextButton") and o.Text) or (lbl and lbl.Text) or "")
+			if txt == target or txt:find(target, 1, true) or n:find(target, 1, true) then
+				return o
+			end
+		end
+	end
+end
+
+pl.Idled:Connect(function()
+	if cfg.afk then
+		VU:CaptureController()
+		VU:ClickButton2(Vector2.new())
+	end
+end)
+
+task.spawn(function()
+	while hubGui.Parent do
+		if cfg.autoDiff then
+			local dbBtn = findDiffBtn(getDiff())
+			if dbBtn then fireGuiBtnSafely(dbBtn) end
+		end
+		if cfg.x3 then
+			local b3 = findBtnByText("x3")
+			if b3 then fireGuiBtnSafely(b3) end
+		elseif cfg.x2 then
+			local b2 = findBtnByText("x2")
+			if b2 then fireGuiBtnSafely(b2) end
+		end
+		if cfg.skip then
+			local sbBtn = findSkipBtn()
+			if sbBtn and sbBtn ~= lastSkipBtn then
+				fireGuiBtnSafely(sbBtn)
+				lastSkipBtn = sbBtn
+			end
+		end
+		task.wait(3.0)
+	end
+end)
