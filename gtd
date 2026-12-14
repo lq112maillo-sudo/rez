@@ -10,11 +10,47 @@ local cam = WS.CurrentCamera
 local ROOT_DIR = "SeaX_Configs"
 local META_FILE = "SXH.json"
 
+-- DANH SÁCH CHUẨN THEO GAME GARDEN TOWER DEFENSE
 local DIFFICULTIES = {"Easy", "Normal", "Hard", "Insane", "Impossible", "Apocalypse", "Hell"}
-local GAME_MODES = {"Normal", "Endless", "Challenge"}
-local MAPS = {"Santa's Showdown", "Garden", "Volcano", "Graveyard"}
-local MAP_MODES = {"Classic", "Hardcore"}
+local GAME_MODES = {"Normal", "Endless", "Survival", "Modifier", "Boss Raid", "Cave Clash"}
+local MAPS = {
+	"Santa's Showdown",
+	"Fantasy",
+	"Volcano",
+	"Aqua",
+	"Garden",
+	"Enchanted Jungle",
+	"Tropical Island",
+	"Toxic Facility",
+	"Back Garden",
+	"Dojo",
+	"Graveyard",
+	"Winter Wonderland",
+	"Space",
+	"Corn Maze (Maze Massacre)",
+	"Corn Maze (Halloween 2025)"
+}
+local MAP_MODES = {"Classic", "Elf"}
 local SUMMON_TYPES = {"Single", "Multi"}
+
+-- Ánh xạ tên Map tiếng Anh sang từ khóa tiếng Việt trong bảng Pick a Map
+local MAP_ALIASES = {
+	["Santa's Showdown"] = {"santa", "showdown"},
+	["Fantasy"] = {"fantasy", "huyền diệu", "huyen dieu"},
+	["Volcano"] = {"volcano", "núi lửa", "nui lua"},
+	["Aqua"] = {"aqua", "nước", "nuoc"},
+	["Garden"] = {"garden", "nông trại", "nong trai", "sốt nông trại"},
+	["Enchanted Jungle"] = {"enchanted", "jungle", "rừng"},
+	["Tropical Island"] = {"tropical", "island", "nhiệt đới", "nhiet doi"},
+	["Toxic Facility"] = {"toxic", "facility", "phóng xạ", "phong xa", "radioactive"},
+	["Back Garden"] = {"back garden", "sân sau"},
+	["Dojo"] = {"dojo", "võ đường"},
+	["Graveyard"] = {"graveyard", "nghĩa địa"},
+	["Winter Wonderland"] = {"winter", "wonderland", "mùa đông"},
+	["Space"] = {"space", "vũ trụ"},
+	["Corn Maze (Maze Massacre)"] = {"maze massacre", "corn maze"},
+	["Corn Maze (Halloween 2025)"] = {"halloween", "corn maze"}
+}
 
 local function defaultCfg()
 	return {
@@ -27,21 +63,21 @@ local function defaultCfg()
 		autoReplaceEaten = false,
 		autoAbility = false,
 		autoPlayAgain = false,
+		autoReturn = false,
 		-- Main / Performance
 		blk = false,
 		r3d = false,
 		lowPerf = false,
 		-- Auto Mode / Lobby
-		diffIndex = 1,
+		diffIndex = 2, -- Normal
 		autoDiff = false,
-		modeIndex = 1,
-		mapIndex = 1,
-		mapModeIndex = 1,
+		modeIndex = 1, -- Normal
+		mapIndex = 1,  -- Santa's Showdown
+		mapModeIndex = 1, -- Classic
 		autoJoinMap = false,
-		-- Auto Mode / Auto Play & Sell
-		autoPlayGarden = false,
-		autoPlayVolcano = false,
-		autoPlayGraveyard = false,
+		leaveEndlessWave = 100,
+		autoLeaveEndless = false,
+		-- Auto Mode / Sell
 		sellAtWave = 0,
 		autoSellPlaced = false,
 		-- Shop
@@ -58,6 +94,8 @@ local function defaultCfg()
 		-- Anti Ban / Webhook / Settings
 		afk = false,
 		antiBan = false,
+		matchesBeforeReturn = 1,
+		autoReturnAfterX = false,
 		webhookUrl = "",
 		autoSave = false
 	}
@@ -208,7 +246,7 @@ if db.autoload and db.autoload ~= "" then
 	loadNamedConfig(db.autoload, true)
 end
 
-local function getDiff() return DIFFICULTIES[cfg.diffIndex] or "Easy" end
+local function getDiff() return DIFFICULTIES[cfg.diffIndex] or "Normal" end
 local function getGameMode() return GAME_MODES[cfg.modeIndex] or "Normal" end
 local function getMap() return MAPS[cfg.mapIndex] or "Santa's Showdown" end
 local function getMapMode() return MAP_MODES[cfg.mapModeIndex] or "Classic" end
@@ -273,7 +311,6 @@ blkFrame.BackgroundColor3 = Color3.fromRGB(2, 9, 18)
 blkFrame.BorderSizePixel = 0
 blkFrame.Visible = false
 
--- HỖ TRỢ CHẠM CHUẨN CHO MOBILE / DELTA (PHÂN BIỆT CHẠM VÀ VUỐT)
 local function bindTap(guiObj, callback)
 	local downPos = nil
 	guiObj.InputBegan:Connect(function(inp)
@@ -293,10 +330,10 @@ local function bindTap(guiObj, callback)
 	end)
 end
 
--- THÔNG BÁO NỔI GÓC TRÊN PHẢI
+-- THÔNG BÁO NỔI
 local toastBox = Instance.new("Frame", toastGui)
-toastBox.Size = UDim2.new(0, 236, 0, 48)
-toastBox.Position = UDim2.new(1, -248, 0, 12)
+toastBox.Size = UDim2.new(0, 240, 0, 48)
+toastBox.Position = UDim2.new(1, -252, 0, 12)
 toastBox.BackgroundColor3 = OCEAN.bgCard
 toastBox.Visible = false
 Instance.new("UICorner", toastBox).CornerRadius = UDim.new(0, 6)
@@ -338,7 +375,7 @@ local function notify(head, msg)
 	end)
 end
 
--- CỤC TRÒN TOGGLE 'SEA'
+-- CỤC TRÒN 'SEA'
 local puck = Instance.new("TextButton", puckGui)
 puck.Name = "SeaPuck"
 puck.Size = UDim2.new(0, 48, 0, 48)
@@ -444,11 +481,10 @@ local function stopAllAutos()
 	cfg.autoReplaceEaten = false
 	cfg.autoAbility = false
 	cfg.autoPlayAgain = false
+	cfg.autoReturn = false
 	cfg.autoDiff = false
 	cfg.autoJoinMap = false
-	cfg.autoPlayGarden = false
-	cfg.autoPlayVolcano = false
-	cfg.autoPlayGraveyard = false
+	cfg.autoLeaveEndless = false
 	cfg.autoSellPlaced = false
 	cfg.autoSummon = false
 	cfg.blk = false
@@ -456,6 +492,7 @@ local function stopAllAutos()
 	cfg.lowPerf = false
 	cfg.afk = false
 	cfg.antiBan = false
+	cfg.autoReturnAfterX = false
 	cfg.loopMacro = false
 	rec = false
 	play = false
@@ -534,7 +571,7 @@ footer.Font = Enum.Font.Gotham
 footer.TextSize = 10
 footer.TextXAlignment = Enum.TextXAlignment.Left
 footer.TextColor3 = OCEAN.sub
-footer.Text = "Sea X HuuViet  |  Ocean Hub" .. (db.autoload ~= "" and ("  |  Autoload: " .. db.autoload) or "")
+footer.Text = "Sea X HuuViet  |  Garden Tower Defense" .. (db.autoload ~= "" and ("  |  Autoload: " .. db.autoload) or "")
 
 local contentArea = Instance.new("Frame", main)
 contentArea.Size = UDim2.new(1, -134, 1, -56)
@@ -664,7 +701,6 @@ local function createCard(col, titleText, orderNum)
 	return items, syncHeight
 end
 
--- TOGGLE BẤM TOÀN HÀNG BẰNG bindTap (INPUTBEGAN + INPUTENDED)
 local function addToggle(parent, labelText, cfgKey, orderNum, onChange)
 	local row = Instance.new("Frame", parent)
 	row.LayoutOrder = orderNum or 1
@@ -825,7 +861,7 @@ local function addActionBtn(parent, text, orderNum, cb)
 end
 
 -- ==========================================
--- TẠO CÁC TAB
+-- TẠO CÁC TAB & TÍNH NĂNG
 -- ==========================================
 local mLeft, mRight = createTab("Main")
 local cMatch = createCard(mLeft, "Match", 1)
@@ -841,6 +877,7 @@ end)
 addToggle(cMatch, "Auto Replace Eaten Units", "autoReplaceEaten", 6)
 addToggle(cMatch, "Auto Ability", "autoAbility", 7)
 addToggle(cMatch, "Auto Play Again", "autoPlayAgain", 8)
+addToggle(cMatch, "Auto Return", "autoReturn", 9)
 
 local cPerf = createCard(mRight, "Performance", 1)
 addToggle(cPerf, "Enable Blackscreen", "blk", 1, function(v) blkFrame.Visible = (v == true) end)
@@ -867,13 +904,10 @@ addDropdown(cLobby, "Map Mode", getMapMode, function()
 	cfg.mapModeIndex = (cfg.mapModeIndex % #MAP_MODES) + 1
 end, 5)
 addToggle(cLobby, "Auto Join Map", "autoJoinMap", 6)
+addNumberInput(cLobby, "Leave Endless At Wave", "leaveEndlessWave", 7)
+addToggle(cLobby, "Auto Leave Endless", "autoLeaveEndless", 8)
 
-local cPlay = createCard(aRight, "Auto Play", 1)
-addToggle(cPlay, "Auto Play Garden", "autoPlayGarden", 1)
-addToggle(cPlay, "Auto Play Volcano", "autoPlayVolcano", 2)
-addToggle(cPlay, "Auto Play Graveyard", "autoPlayGraveyard", 3)
-
-local cSell = createCard(aRight, "Auto Sell", 2)
+local cSell = createCard(aRight, "Auto Sell", 1)
 addNumberInput(cSell, "Sell At Wave", "sellAtWave", 1)
 addToggle(cSell, "Auto Sell Placed Units", "autoSellPlaced", 2)
 
@@ -1093,10 +1127,9 @@ local cProt = createCard(abLeft, "Protection", 1)
 addToggle(cProt, "Anti-AFK", "afk", 1)
 addToggle(cProt, "Anti Chat Ban Detector", "antiBan", 2)
 
-local cInfo = createCard(abRight, "Status", 1)
-addActionBtn(cInfo, "Check Protection Status", 1, function()
-	notify("Anti Ban", "Anti-AFK: " .. tostring(cfg.afk) .. " | Detector: " .. tostring(cfg.antiBan))
-end)
+local cLobbyRet = createCard(abRight, "Lobby Return", 1)
+addNumberInput(cLobbyRet, "Matches Before Lobby Return", "matchesBeforeReturn", 1)
+addToggle(cLobbyRet, "Auto Return After X Matches", "autoReturnAfterX", 2)
 
 local whLeft, _ = createTab("Webhook")
 local cWh = createCard(whLeft, "Discord Webhook", 1)
@@ -1154,7 +1187,7 @@ addActionBtn(cCfg, "Reset Defaults", 3, function()
 	notify("Settings", "Reset settings to default.")
 end)
 
-local cMgr = createCard(stRight, "Config Manager", 1)
+local cMgr = createCard(stRight, "Configuration", 1)
 
 local cfgNameRow = Instance.new("Frame", cMgr)
 cfgNameRow.LayoutOrder = 1
@@ -1231,7 +1264,7 @@ addActionBtn(cMgr, "Create config", 3, function()
 	if saveNamedConfig(clean) then
 		cfgNameBox.Text = ""
 		reloadConfigList()
-		notify("Config", "Created config: " .. clean)
+		notify("Config", "Successfully created config \"" .. clean .. "\"")
 	else
 		notify("Config", "Executor file API unavailable.")
 	end
@@ -1297,8 +1330,8 @@ addActionBtn(cMgr, "Set as autoload", 8, function()
 	db.autoload = target
 	saveMeta()
 	syncAllUI()
-	footer.Text = "Sea X HuuViet  |  Ocean Hub  |  Autoload: " .. db.autoload
-	notify("Config", "Set autoload: " .. target)
+	footer.Text = "Sea X HuuViet  |  Garden Tower Defense  |  Autoload: " .. db.autoload
+	notify("Config", "Successfully set autoload config to \"" .. target .. "\"")
 end)
 
 searchBox:GetPropertyChangedSignal("Text"):Connect(function()
@@ -1319,13 +1352,26 @@ reloadConfigList()
 syncAllUI()
 
 -- ==========================================
--- NHẬN DIỆN TRẬN ĐẤU, UNIT & AUTO PLAY AGAIN
+-- LOGIC TỰ ĐỘNG VÀO MAP, CHỌN CHẾ ĐỘ & TRẬN ĐẤU
 -- ==========================================
 local function isMatchActive()
 	for _, o in ipairs(pg:GetDescendants()) do
 		if o:IsA("TextLabel") and o.Visible then
 			local txt = tostring(o.Text or "")
 			if txt:find("Đợt sóng") or txt:find("Wave") or txt:find("1/15") or txt:find("1/20") then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local function isInLobby()
+	if isMatchActive() then return false end
+	for _, o in ipairs(pg:GetDescendants()) do
+		if o:IsA("TextLabel") and o.Visible then
+			local txt = string.lower(tostring(o.Text or ""))
+			if txt:find("triệu hồi") or txt:find("summon") or txt:find("chơi") then
 				return true
 			end
 		end
@@ -1440,6 +1486,22 @@ UIS.InputBegan:Connect(function(i)
 	}
 end)
 
+local function fireGuiBtnSafely(b)
+	if not b or not b.Parent or not b.Visible then return end
+	if getconnections then
+		for _, sig in ipairs({b.Activated, b.MouseButton1Click}) do
+			local ok, cs = pcall(getconnections, sig)
+			if ok and type(cs) == "table" and #cs > 0 then
+				for _, c in ipairs(cs) do
+					pcall(function() c:Fire() end)
+				end
+				return true
+			end
+		end
+	end
+	return false
+end
+
 local function findBtnByText(t)
 	for _, o in ipairs(pg:GetDescendants()) do
 		if (o:IsA("TextLabel") or o:IsA("TextButton")) and o.Text == t and o.Visible then
@@ -1463,16 +1525,15 @@ local function findPlayAgainBtn()
 	end
 end
 
-local function fireGuiBtnSafely(b)
-	if not b or not b.Parent or not b.Visible then return end
-	if getconnections then
-		for _, sig in ipairs({b.Activated, b.MouseButton1Click}) do
-			local ok, cs = pcall(getconnections, sig)
-			if ok and type(cs) == "table" and #cs > 0 then
-				for _, c in ipairs(cs) do
-					pcall(function() c:Fire() end)
-				end
-				return
+local function findReturnLobbyBtn()
+	for _, o in ipairs(pg:GetDescendants()) do
+		if o:IsA("GuiButton") and o.Visible then
+			local n = string.lower(o.Name)
+			local lbl = o:FindFirstChildWhichIsA("TextLabel", true)
+			local txt = string.lower((o:IsA("TextButton") and o.Text) or (lbl and lbl.Text) or "")
+			if txt:find("return", 1, true) or txt:find("lobby", 1, true) or txt:find("sảnh", 1, true)
+				or n:find("return", 1, true) or n:find("lobby", 1, true) then
+				return o
 			end
 		end
 	end
@@ -1507,6 +1568,119 @@ local function findDiffBtn(name)
 	end
 end
 
+-- ==========================================
+-- AUTO JOIN MAP (TÌM BỤC PICK MAP -> CHỌN MAP/MODE -> TẠO SẢNH CHỜ)
+-- ==========================================
+local function isPickMapOpen()
+	for _, o in ipairs(pg:GetDescendants()) do
+		if o:IsA("TextLabel") and o.Visible then
+			local tx = string.lower(tostring(o.Text or ""))
+			if tx:find("tạo sảnh chờ", 1, true) or tx:find("create lobby", 1, true) or tx:find("elf mode", 1, true) then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local function hopOntoEmptyPickMapPad()
+	local char = pl.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	if not hrp then return false end
+
+	local bestPart = nil
+	local bestDist = math.huge
+
+	for _, desc in ipairs(WS:GetDescendants()) do
+		if desc:IsA("BillboardGui") or desc:IsA("SurfaceGui") then
+			for _, lbl in ipairs(desc:GetDescendants()) do
+				if lbl:IsA("TextLabel") then
+					local tx = string.lower(tostring(lbl.Text or ""))
+					if tx:find("pick a map", 1, true) or tx:find("0/1", 1, true) or tx:find("0/2", 1, true) or tx:find("0/4", 1, true) then
+						local part = desc.Adornee or desc:FindFirstAncestorWhichIsA("BasePart")
+						if not part and desc.Parent then
+							part = desc.Parent:FindFirstChildWhichIsA("BasePart", true)
+						end
+						if part and part:IsA("BasePart") then
+							local d = (part.Position - hrp.Position).Magnitude
+							if d < bestDist then
+								bestDist = d
+								bestPart = part
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+
+	if bestPart then
+		hrp.CFrame = bestPart.CFrame + Vector3.new(0, 3.2, 0)
+		if firetouchinterest then
+			pcall(firetouchinterest, hrp, bestPart, 0)
+			task.wait(0.05)
+			pcall(firetouchinterest, hrp, bestPart, 1)
+		end
+		return true
+	end
+	return false
+end
+
+local function selectMapAndCreateLobby()
+	local mapName = getMap()
+	local mapMode = getMapMode()
+	local aliases = MAP_ALIASES[mapName] or {string.lower(mapName)}
+
+	-- 1. Chọn đúng Map trong danh sách bên trái bảng Pick a Map
+	for _, o in ipairs(pg:GetDescendants()) do
+		if o:IsA("GuiButton") and o.Visible then
+			local combined = string.lower(o.Name)
+			for _, sub in ipairs(o:GetDescendants()) do
+				if sub:IsA("TextLabel") or sub:IsA("TextButton") then
+					combined = combined .. " " .. string.lower(tostring(sub.Text or ""))
+				end
+			end
+			for _, kw in ipairs(aliases) do
+				if combined:find(kw, 1, true) then
+					fireGuiBtnSafely(o)
+					break
+				end
+			end
+		end
+	end
+
+	task.wait(0.25)
+
+	-- 2. Chọn Map Mode (Classic / Cổ điển hoặc Elf / Elf Mode)
+	local modeTarget = (mapMode == "Elf") and "elf" or "cổ điển"
+	local modeAlt = (mapMode == "Elf") and "elf mode" or "classic"
+	for _, o in ipairs(pg:GetDescendants()) do
+		if o:IsA("GuiButton") and o.Visible then
+			local lbl = o:FindFirstChildWhichIsA("TextLabel", true)
+			local txt = string.lower((o:IsA("TextButton") and o.Text) or (lbl and lbl.Text) or o.Name)
+			if txt:find(modeTarget, 1, true) or txt:find(modeAlt, 1, true) then
+				fireGuiBtnSafely(o)
+				break
+			end
+		end
+	end
+
+	task.wait(0.25)
+
+	-- 3. Bấm nút Tạo sảnh chờ / Create Lobby
+	for _, o in ipairs(pg:GetDescendants()) do
+		if o:IsA("GuiButton") and o.Visible then
+			local lbl = o:FindFirstChildWhichIsA("TextLabel", true)
+			local txt = string.lower((o:IsA("TextButton") and o.Text) or (lbl and lbl.Text) or "")
+			if txt:find("tạo sảnh chờ", 1, true) or txt:find("create lobby", 1, true) or txt:find("create", 1, true) then
+				fireGuiBtnSafely(o)
+				return true
+			end
+		end
+	end
+	return false
+end
+
 pl.Idled:Connect(function()
 	if cfg.afk then
 		VU:CaptureController()
@@ -1516,6 +1690,7 @@ end)
 
 local lastSkipBtn
 local lastReplayAt = 0
+local lastJoinAttempt = 0
 
 task.spawn(function()
 	while hubGui.Parent do
@@ -1529,11 +1704,25 @@ task.spawn(function()
 			notify("Macro", "Started recording macro.")
 		end
 
+		-- Tự động vào Map khi đang ở sảnh
+		if cfg.autoJoinMap == true and not nowMatch and (tick() - lastJoinAttempt) > 3.0 then
+			lastJoinAttempt = tick()
+			if isPickMapOpen() then
+				if selectMapAndCreateLobby() then
+					notify("Auto Join", "Joining " .. getMap() .. " (" .. getMapMode() .. ")")
+				end
+			elseif isInLobby() then
+				hopOntoEmptyPickMapPad()
+			end
+		end
+
+		-- Tự chọn độ khó khi vào trận
 		if cfg.autoDiff == true then
 			local dbBtn = findDiffBtn(getDiff())
 			if dbBtn then fireGuiBtnSafely(dbBtn) end
 		end
 
+		-- Tăng tốc 2x / 3x
 		if cfg.x3 == true then
 			local b3 = findBtnByText("x3")
 			if b3 then fireGuiBtnSafely(b3) end
@@ -1542,6 +1731,7 @@ task.spawn(function()
 			if b2 then fireGuiBtnSafely(b2) end
 		end
 
+		-- Auto Skip Wave
 		if cfg.skip == true then
 			local sbBtn = findSkipBtn()
 			if sbBtn and sbBtn ~= lastSkipBtn then
@@ -1550,24 +1740,36 @@ task.spawn(function()
 			end
 		end
 
-		if cfg.autoPlayAgain == true and (tick() - lastReplayAt) > 3.5 then
-			local paBtn = findPlayAgainBtn()
-			if paBtn then
-				lastReplayAt = tick()
-				play = false
-				if paintPlay then paintPlay(false) end
-				fireGuiBtnSafely(paBtn)
-				notify("Match", "Triggered Play Again.")
-				if cfg.loopMacro then
-					task.delay(3.0, function()
-						if cfg.autoPlayAgain == true and cfg.loopMacro == true and not play and not rec then
-							startMacroPlayback()
-						end
-					end)
+		-- Auto Play Again / Auto Return
+		if (cfg.autoPlayAgain == true or cfg.autoReturn == true) and (tick() - lastReplayAt) > 3.5 then
+			if cfg.autoPlayAgain == true then
+				local paBtn = findPlayAgainBtn()
+				if paBtn then
+					lastReplayAt = tick()
+					play = false
+					if paintPlay then paintPlay(false) end
+					fireGuiBtnSafely(paBtn)
+					notify("Match", "Triggered Play Again.")
+					if cfg.loopMacro then
+						task.delay(3.0, function()
+							if cfg.autoPlayAgain == true and cfg.loopMacro == true and not play and not rec then
+								startMacroPlayback()
+							end
+						end)
+					end
+				end
+			elseif cfg.autoReturn == true then
+				local retBtn = findReturnLobbyBtn()
+				if retBtn then
+					lastReplayAt = tick()
+					play = false
+					if paintPlay then paintPlay(false) end
+					fireGuiBtnSafely(retBtn)
+					notify("Match", "Returning to lobby.")
 				end
 			end
 		end
 
-		task.wait(2.5)
+		task.wait(2.0)
 	end
 end)
