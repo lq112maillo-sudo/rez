@@ -18,6 +18,7 @@ local SUMMON_TYPES = {"Single", "Multi"}
 
 local function defaultCfg()
 	return {
+		-- Main / Match
 		skipCutscene = false,
 		skip = false,
 		stopSkipWave = 0,
@@ -26,26 +27,32 @@ local function defaultCfg()
 		autoReplaceEaten = false,
 		autoAbility = false,
 		autoPlayAgain = false,
+		-- Main / Player
 		autoFollow = false,
 		autoBeggar = false,
 		autoBumpTrade = false,
+		-- Main / Performance
 		autoDeleteEnemy = false,
 		blk = false,
 		r3d = false,
 		lowPerf = false,
+		-- Auto Mode / Lobby
 		diffIndex = 1,
 		autoDiff = false,
 		modeIndex = 1,
 		mapIndex = 1,
 		mapModeIndex = 1,
 		autoJoinMap = false,
+		-- Auto Mode / Auto Play & Sell
 		autoPlayGarden = false,
 		autoPlayVolcano = false,
 		autoPlayGraveyard = false,
 		sellAtWave = 0,
 		autoSellPlaced = false,
+		-- Shop
 		autoSummon = false,
 		summonTypeIndex = 1,
+		-- Macro
 		teleportBeforePlace = true,
 		placementTimeBased = true,
 		sellTimeBased = true,
@@ -53,6 +60,7 @@ local function defaultCfg()
 		loopMacro = false,
 		unitOnly = true,
 		waitMatch = true,
+		-- Anti Ban / Webhook / Settings
 		afk = false,
 		antiBan = false,
 		webhookUrl = "",
@@ -71,6 +79,7 @@ local db = {
 	}
 }
 
+-- FILE & CONFIG MANAGER
 local function ensureDir()
 	if makefolder and isfolder and not isfolder(ROOT_DIR) then
 		pcall(makefolder, ROOT_DIR)
@@ -122,11 +131,12 @@ local function applyPayload(d)
 			fresh[k] = v
 		end
 	end
-	-- Tránh tự bật lại các auto gây click khi vừa load file cũ
+	-- Không tự bật các vòng lặp click khi vừa nạp file để tránh chạy ngoài ý muốn
 	fresh.x2 = false
 	fresh.x3 = false
 	fresh.skip = false
 	fresh.autoDiff = false
+	fresh.autoPlayAgain = false
 	cfg = fresh
 	if type(d.macros) == "table" then
 		db.macros = d.macros
@@ -221,6 +231,7 @@ local function save()
 	end
 end
 
+-- BẢNG MÀU CHỦ ĐỀ BIỂN (OCEAN THEME)
 local OCEAN = {
 	bgMain = Color3.fromRGB(7, 24, 41),
 	bgSide = Color3.fromRGB(4, 15, 27),
@@ -265,6 +276,7 @@ blkFrame.BackgroundColor3 = Color3.fromRGB(2, 9, 18)
 blkFrame.BorderSizePixel = 0
 blkFrame.Visible = cfg.blk
 
+-- THÔNG BÁO NỔI GÓC TRÊN PHẢI
 local toastBox = Instance.new("Frame", toastGui)
 toastBox.Size = UDim2.new(0, 236, 0, 48)
 toastBox.Position = UDim2.new(1, -248, 0, 12)
@@ -283,7 +295,7 @@ toastTitle.Font = Enum.Font.GothamBold
 toastTitle.TextSize = 11
 toastTitle.TextXAlignment = Enum.TextXAlignment.Left
 toastTitle.TextColor3 = OCEAN.txt
-toastTitle.Text = "Config"
+toastTitle.Text = "Sea X HuuViet"
 
 local toastMsg = Instance.new("TextLabel", toastBox)
 toastMsg.Size = UDim2.new(1, -12, 0, 20)
@@ -309,6 +321,7 @@ local function notify(head, msg)
 	end)
 end
 
+-- CỤC TRÒN TOGGLE 'SEA'
 local puck = Instance.new("TextButton", puckGui)
 puck.Name = "SeaPuck"
 puck.Size = UDim2.new(0, 48, 0, 48)
@@ -324,6 +337,7 @@ local puckStroke = Instance.new("UIStroke", puck)
 puckStroke.Color = OCEAN.accent
 puckStroke.Thickness = 2
 
+-- KHUNG HUB CHÍNH
 local main = Instance.new("Frame", hubGui)
 main.Name = "MainHub"
 main.Size = UDim2.new(0, 560, 0, 316)
@@ -350,7 +364,7 @@ local function makeTopBtn(text, xPos, width, colorTxt, cb)
 	b.TextSize = 11
 	b.TextColor3 = colorTxt or OCEAN.txt
 	Instance.new("UICorner", b).CornerRadius = UDim.new(0, 5)
-	b.MouseButton1Click:Connect(function() cb(b) end)
+	b.Activated:Connect(function() cb(b) end)
 	return b
 end
 
@@ -385,19 +399,36 @@ closeBtn.TextColor3 = OCEAN.txt
 Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 5)
 
 local rec, play, armed, t0 = false, false, false, 0
+local toggleUpdaters = {}
+local dropdownRefreshers = {}
+local inputRefreshers = {}
+
+local function syncAllUI()
+	blkFrame.Visible = (cfg.blk == true)
+	pcall(RS.Set3dRenderingEnabled, RS, not (cfg.r3d == true))
+	for k, fn in pairs(toggleUpdaters) do
+		if cfg[k] ~= nil then fn(cfg[k]) end
+	end
+	for _, fn in ipairs(dropdownRefreshers) do
+		pcall(fn)
+	end
+	for _, fn in ipairs(inputRefreshers) do
+		pcall(fn)
+	end
+end
 
 local function stopAllAutos()
 	cfg.x2 = false
 	cfg.x3 = false
 	cfg.skip = false
 	cfg.autoDiff = false
+	cfg.autoPlayAgain = false
 	cfg.blk = false
 	cfg.r3d = false
 	rec = false
 	play = false
 	armed = false
-	blkFrame.Visible = false
-	pcall(RS.Set3dRenderingEnabled, RS, true)
+	syncAllUI()
 end
 
 local function setHubVisible(v)
@@ -415,7 +446,7 @@ makeTopBtn("Toggle", 10, 50, OCEAN.accent, function()
 	setHubVisible(false)
 end)
 
-closeBtn.MouseButton1Click:Connect(function()
+closeBtn.Activated:Connect(function()
 	stopAllAutos()
 	hubGui:Destroy()
 	blkGui:Destroy()
@@ -481,24 +512,6 @@ contentArea.BackgroundTransparency = 1
 local pages = {}
 local tabBtns = {}
 local searchableRows = {}
-local toggleUpdaters = {}
-local dropdownRefreshers = {}
-local inputRefreshers = {}
-
-local function syncAllUI()
-	blkFrame.Visible = cfg.blk
-	pcall(RS.Set3dRenderingEnabled, RS, not cfg.r3d)
-	for k, fn in pairs(toggleUpdaters) do
-		if cfg[k] ~= nil then fn(cfg[k]) end
-	end
-	for _, fn in ipairs(dropdownRefreshers) do
-		pcall(fn)
-	end
-	for _, fn in ipairs(inputRefreshers) do
-		pcall(fn)
-	end
-	footer.Text = "Sea X HuuViet  |  Ocean Hub" .. (db.autoload ~= "" and ("  |  Autoload: " .. db.autoload) or "")
-end
 
 local function createTab(name)
 	local page = Instance.new("ScrollingFrame", contentArea)
@@ -546,7 +559,7 @@ local function createTab(name)
 	btn.TextColor3 = OCEAN.sub
 	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 5)
 
-	btn.MouseButton1Click:Connect(function()
+	btn.Activated:Connect(function()
 		for k, p in pairs(pages) do p.Visible = (k == name) end
 		for k, b in pairs(tabBtns) do
 			local active = (k == name)
@@ -608,7 +621,7 @@ local function createCard(col, titleText, orderNum)
 	end
 	list:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(syncHeight)
 
-	header.MouseButton1Click:Connect(function()
+	header.Activated:Connect(function()
 		items.Visible = not items.Visible
 		arrow.Text = items.Visible and "v" or ">"
 		syncHeight()
@@ -645,7 +658,7 @@ local function addToggle(parent, labelText, cfgKey, orderNum, onChange)
 	Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
 
 	local function paint(val)
-		local on = val == true
+		local on = (val == true)
 		pill.BackgroundColor3 = on and OCEAN.onBg or OCEAN.offBg
 		knob.Position = on and UDim2.new(1, -14, 0.5, -6) or UDim2.new(0, 2, 0.5, -6)
 	end
@@ -655,12 +668,7 @@ local function addToggle(parent, labelText, cfgKey, orderNum, onChange)
 		toggleUpdaters[cfgKey] = paint
 	end
 
-	local debouncing = false
-	pill.MouseButton1Click:Connect(function()
-		if debouncing then return end
-		debouncing = true
-		task.delay(0.2, function() debouncing = false end)
-
+	pill.Activated:Connect(function()
 		local nextVal = cfgKey and (not (cfg[cfgKey] == true)) or true
 		if cfgKey then cfg[cfgKey] = nextVal end
 		paint(nextVal)
@@ -706,7 +714,7 @@ local function addDropdown(parent, labelText, getValText, cycleCb, orderNum)
 	end
 	table.insert(dropdownRefreshers, refresh)
 
-	box.MouseButton1Click:Connect(function()
+	box.Activated:Connect(function()
 		if cycleCb then cycleCb(refresh) end
 		refresh()
 		if cfg.autoSave then save() end
@@ -774,10 +782,13 @@ local function addActionBtn(parent, text, orderNum, cb)
 	local st = Instance.new("UIStroke", b)
 	st.Color = OCEAN.stroke
 	st.Thickness = 1
-	b.MouseButton1Click:Connect(function() cb(b) end)
+	b.Activated:Connect(function() cb(b) end)
 	return b
 end
 
+-- ==========================================
+-- TẠO CÁC TAB
+-- ==========================================
 local mLeft, mRight = createTab("Main")
 local cMatch = createCard(mLeft, "Match", 1)
 addToggle(cMatch, "Auto Skip Cutscene", "skipCutscene", 1)
@@ -930,12 +941,12 @@ addActionBtn(cFiles, "Create Macro File", 4, function()
 	notify("Macro", "Successfully created file!")
 end)
 
-refreshBtn.MouseButton1Click:Connect(function()
+refreshBtn.Activated:Connect(function()
 	refreshSelectedMacro()
 	notify("Macro", "Refreshed macro list.")
 end)
 
-delBtn.MouseButton1Click:Connect(function()
+delBtn.Activated:Connect(function()
 	if db.active ~= "alo" then
 		local old = db.active
 		db.macros[old] = nil
@@ -958,6 +969,36 @@ end, nil, 1)
 
 local cRecPlay = createCard(mcRight, "Record / Play", 1)
 local paintRec, paintPlay
+
+local function startMacroPlayback()
+	if play or rec or armed then return end
+	local list = getMacro()
+	if #list == 0 then
+		if paintPlay then paintPlay(false) end
+		notify("Macro", "Selected macro is empty.")
+		return
+	end
+	play = true
+	if paintPlay then paintPlay(true) end
+	notify("Macro", "Playing macro (" .. #list .. " steps).")
+	task.spawn(function()
+		repeat
+			local s0 = tick()
+			for _, step in ipairs(list) do
+				if not play or not hubGui.Parent then break end
+				local waitTime = (step.t or 0) - (tick() - s0)
+				if waitTime > 0 then task.wait(waitTime) end
+				if not play or not hubGui.Parent then break end
+				VIM:SendMouseButtonEvent(step.x, step.y, 0, true, game, 0)
+				task.wait(0.03)
+				VIM:SendMouseButtonEvent(step.x, step.y, 0, false, game, 0)
+			end
+			if play and cfg.loopMacro then task.wait(1) end
+		until not play or not cfg.loopMacro or not hubGui.Parent
+		play = false
+		if paintPlay then paintPlay(false) end
+	end)
+end
 
 _, paintRec = addToggle(cRecPlay, "Record Macro", nil, 1, function(v)
 	if not v then
@@ -1002,37 +1043,7 @@ _, paintPlay = addToggle(cRecPlay, "Play Macro", nil, 2, function(v)
 		notify("Macro", "Stopped macro playback.")
 		return
 	end
-	if rec or armed then
-		play = false
-		if paintPlay then paintPlay(false) end
-		return
-	end
-	local list = getMacro()
-	if #list == 0 then
-		play = false
-		if paintPlay then paintPlay(false) end
-		notify("Macro", "Selected macro is empty.")
-		return
-	end
-	play = true
-	notify("Macro", "Playing macro (" .. #list .. " steps).")
-	task.spawn(function()
-		repeat
-			local s0 = tick()
-			for _, step in ipairs(list) do
-				if not play or not hubGui.Parent then break end
-				local waitTime = (step.t or 0) - (tick() - s0)
-				if waitTime > 0 then task.wait(waitTime) end
-				if not play or not hubGui.Parent then break end
-				VIM:SendMouseButtonEvent(step.x, step.y, 0, true, game, 0)
-				task.wait(0.03)
-				VIM:SendMouseButtonEvent(step.x, step.y, 0, false, game, 0)
-			end
-			if play and cfg.loopMacro then task.wait(1) end
-		until not play or not cfg.loopMacro or not hubGui.Parent
-		play = false
-		if paintPlay then paintPlay(false) end
-	end)
+	startMacroPlayback()
 end)
 
 addToggle(cRecPlay, "Teleport Before Placing", "teleportBeforePlace", 3)
@@ -1093,6 +1104,7 @@ addActionBtn(whLeft, "Save Webhook", 2, function()
 	notify("Webhook", "Saved webhook URL.")
 end)
 
+-- TAB SETTINGS + CONFIG MANAGER
 local stLeft, stRight = createTab("Settings")
 local cCfg = createCard(stLeft, "Config File (SXH.json)", 1)
 addToggle(cCfg, "Auto Save Settings", "autoSave", 1)
@@ -1252,6 +1264,7 @@ addActionBtn(cMgr, "Set as autoload", 8, function()
 	db.autoload = target
 	saveMeta()
 	syncAllUI()
+	footer.Text = "Sea X HuuViet  |  Ocean Hub  |  Autoload: " .. db.autoload
 	notify("Config", "Set autoload: " .. target)
 end)
 
@@ -1272,6 +1285,9 @@ tabBtns["Main"].TextColor3 = OCEAN.accent
 reloadConfigList()
 syncAllUI()
 
+-- ==========================================
+-- NHẬN DIỆN TRẬN ĐẤU, UNIT & AUTO PLAY AGAIN
+-- ==========================================
 local function isMatchActive()
 	for _, o in ipairs(pg:GetDescendants()) do
 		if o:IsA("TextLabel") and o.Visible then
@@ -1391,27 +1407,25 @@ UIS.InputBegan:Connect(function(i)
 	}
 end)
 
-task.spawn(function()
-	while hubGui.Parent do
-		local nowMatch = isMatchActive()
-		if armed and not rec and nowMatch then
-			rec = true
-			armed = false
-			db.macros[db.active] = {}
-			t0 = tick()
-			if paintRec then paintRec(true) end
-			notify("Macro", "Started recording macro.")
-		end
-		task.wait(0.35)
-	end
-end)
-
-local lastSkipBtn
 local function findBtnByText(t)
 	for _, o in ipairs(pg:GetDescendants()) do
 		if (o:IsA("TextLabel") or o:IsA("TextButton")) and o.Text == t and o.Visible then
 			local b = o:IsA("GuiButton") and o or o:FindFirstAncestorWhichIsA("GuiButton")
 			if b and b.Visible then return b end
+		end
+	end
+end
+
+local function findPlayAgainBtn()
+	for _, o in ipairs(pg:GetDescendants()) do
+		if o:IsA("GuiButton") and o.Visible then
+			local n = string.lower(o.Name)
+			local lbl = o:FindFirstChildWhichIsA("TextLabel", true)
+			local txt = string.lower((o:IsA("TextButton") and o.Text) or (lbl and lbl.Text) or "")
+			if txt:find("play again", 1, true) or txt:find("replay", 1, true) or txt:find("chơi lại", 1, true)
+				or n:find("playagain", 1, true) or n:find("replay", 1, true) then
+				return o
+			end
 		end
 	end
 end
@@ -1467,26 +1481,60 @@ pl.Idled:Connect(function()
 	end
 end)
 
+local lastSkipBtn
+local lastReplayAt = 0
+
 task.spawn(function()
 	while hubGui.Parent do
-		if cfg.autoDiff then
+		local nowMatch = isMatchActive()
+		if armed and not rec and nowMatch then
+			rec = true
+			armed = false
+			db.macros[db.active] = {}
+			t0 = tick()
+			if paintRec then paintRec(true) end
+			notify("Macro", "Started recording macro.")
+		end
+
+		if cfg.autoDiff == true then
 			local dbBtn = findDiffBtn(getDiff())
 			if dbBtn then fireGuiBtnSafely(dbBtn) end
 		end
-		if cfg.x3 then
+
+		if cfg.x3 == true then
 			local b3 = findBtnByText("x3")
 			if b3 then fireGuiBtnSafely(b3) end
-		elseif cfg.x2 then
+		elseif cfg.x2 == true then
 			local b2 = findBtnByText("x2")
 			if b2 then fireGuiBtnSafely(b2) end
 		end
-		if cfg.skip then
+
+		if cfg.skip == true then
 			local sbBtn = findSkipBtn()
 			if sbBtn and sbBtn ~= lastSkipBtn then
 				fireGuiBtnSafely(sbBtn)
 				lastSkipBtn = sbBtn
 			end
 		end
-		task.wait(3.0)
+
+		if cfg.autoPlayAgain == true and (tick() - lastReplayAt) > 3.5 then
+			local paBtn = findPlayAgainBtn()
+			if paBtn then
+				lastReplayAt = tick()
+				play = false
+				if paintPlay then paintPlay(false) end
+				fireGuiBtnSafely(paBtn)
+				notify("Match", "Triggered Play Again.")
+				if cfg.loopMacro then
+					task.delay(3.0, function()
+						if cfg.autoPlayAgain == true and cfg.loopMacro == true and not play and not rec then
+							startMacroPlayback()
+						end
+					end)
+				end
+			end
+		end
+
+		task.wait(2.5)
 	end
 end)
