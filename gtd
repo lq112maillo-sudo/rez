@@ -27,12 +27,7 @@ local function defaultCfg()
 		autoReplaceEaten = false,
 		autoAbility = false,
 		autoPlayAgain = false,
-		-- Main / Player
-		autoFollow = false,
-		autoBeggar = false,
-		autoBumpTrade = false,
 		-- Main / Performance
-		autoDeleteEnemy = false,
 		blk = false,
 		r3d = false,
 		lowPerf = false,
@@ -131,12 +126,14 @@ local function applyPayload(d)
 			fresh[k] = v
 		end
 	end
-	-- Không tự bật các vòng lặp click khi vừa nạp file để tránh chạy ngoài ý muốn
+	-- Luôn tắt sẵn các auto/màn đen khi nạp file để tránh chạy hoặc che màn hình ngoài ý muốn
 	fresh.x2 = false
 	fresh.x3 = false
 	fresh.skip = false
 	fresh.autoDiff = false
 	fresh.autoPlayAgain = false
+	fresh.blk = false
+	fresh.r3d = false
 	cfg = fresh
 	if type(d.macros) == "table" then
 		db.macros = d.macros
@@ -274,7 +271,7 @@ local blkFrame = Instance.new("Frame", blkGui)
 blkFrame.Size = UDim2.new(1, 0, 1, 0)
 blkFrame.BackgroundColor3 = Color3.fromRGB(2, 9, 18)
 blkFrame.BorderSizePixel = 0
-blkFrame.Visible = cfg.blk
+blkFrame.Visible = false
 
 -- THÔNG BÁO NỔI GÓC TRÊN PHẢI
 local toastBox = Instance.new("Frame", toastGui)
@@ -423,8 +420,20 @@ local function stopAllAutos()
 	cfg.skip = false
 	cfg.autoDiff = false
 	cfg.autoPlayAgain = false
+	cfg.autoAbility = false
+	cfg.autoReplaceEaten = false
+	cfg.autoJoinMap = false
+	cfg.autoPlayGarden = false
+	cfg.autoPlayVolcano = false
+	cfg.autoPlayGraveyard = false
+	cfg.autoSellPlaced = false
+	cfg.autoSummon = false
 	cfg.blk = false
 	cfg.r3d = false
+	cfg.lowPerf = false
+	cfg.afk = false
+	cfg.antiBan = false
+	cfg.loopMacro = false
 	rec = false
 	play = false
 	armed = false
@@ -630,14 +639,17 @@ local function createCard(col, titleText, orderNum)
 	return items, syncHeight
 end
 
+-- TOGGLE BẤM CẢ DÒNG BẰNG ACTIVATED (MƯỢT TRÊN CẢM ỨNG)
 local function addToggle(parent, labelText, cfgKey, orderNum, onChange)
-	local row = Instance.new("Frame", parent)
+	local row = Instance.new("TextButton", parent)
 	row.LayoutOrder = orderNum or 1
-	row.Size = UDim2.new(1, 0, 0, 22)
+	row.Size = UDim2.new(1, 0, 0, 26)
 	row.BackgroundTransparency = 1
+	row.Text = ""
+	row.AutoButtonColor = false
 
 	local lbl = Instance.new("TextLabel", row)
-	lbl.Size = UDim2.new(1, -44, 1, 0)
+	lbl.Size = UDim2.new(1, -46, 1, 0)
 	lbl.BackgroundTransparency = 1
 	lbl.Text = labelText
 	lbl.Font = Enum.Font.Gotham
@@ -645,22 +657,20 @@ local function addToggle(parent, labelText, cfgKey, orderNum, onChange)
 	lbl.TextXAlignment = Enum.TextXAlignment.Left
 	lbl.TextColor3 = OCEAN.txt
 
-	local pill = Instance.new("TextButton", row)
-	pill.Size = UDim2.new(0, 34, 0, 16)
-	pill.Position = UDim2.new(1, -36, 0.5, -8)
-	pill.Text = ""
-	pill.AutoButtonColor = false
+	local pill = Instance.new("Frame", row)
+	pill.Size = UDim2.new(0, 36, 0, 18)
+	pill.Position = UDim2.new(1, -38, 0.5, -9)
 	Instance.new("UICorner", pill).CornerRadius = UDim.new(1, 0)
 
 	local knob = Instance.new("Frame", pill)
-	knob.Size = UDim2.new(0, 12, 0, 12)
+	knob.Size = UDim2.new(0, 14, 0, 14)
 	knob.BackgroundColor3 = OCEAN.onKnob
 	Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
 
 	local function paint(val)
 		local on = (val == true)
 		pill.BackgroundColor3 = on and OCEAN.onBg or OCEAN.offBg
-		knob.Position = on and UDim2.new(1, -14, 0.5, -6) or UDim2.new(0, 2, 0.5, -6)
+		knob.Position = on and UDim2.new(1, -16, 0.5, -7) or UDim2.new(0, 2, 0.5, -7)
 	end
 	paint(cfgKey and cfg[cfgKey] or false)
 
@@ -668,7 +678,7 @@ local function addToggle(parent, labelText, cfgKey, orderNum, onChange)
 		toggleUpdaters[cfgKey] = paint
 	end
 
-	pill.Activated:Connect(function()
+	row.Activated:Connect(function()
 		local nextVal = cfgKey and (not (cfg[cfgKey] == true)) or true
 		if cfgKey then cfg[cfgKey] = nextVal end
 		paint(nextVal)
@@ -787,7 +797,7 @@ local function addActionBtn(parent, text, orderNum, cb)
 end
 
 -- ==========================================
--- TẠO CÁC TAB
+-- TẠO CÁC TAB (ĐÃ GỌT CÁC MỤC THỪA)
 -- ==========================================
 local mLeft, mRight = createTab("Main")
 local cMatch = createCard(mLeft, "Match", 1)
@@ -804,16 +814,14 @@ addToggle(cMatch, "Auto Replace Eaten Units", "autoReplaceEaten", 6)
 addToggle(cMatch, "Auto Ability", "autoAbility", 7)
 addToggle(cMatch, "Auto Play Again", "autoPlayAgain", 8)
 
-local cPlayer = createCard(mRight, "Player", 1)
-addToggle(cPlayer, "Auto Follow Enemy", "autoFollow", 1)
-addToggle(cPlayer, "Auto Beggar", "autoBeggar", 2)
-addToggle(cPlayer, "Auto Bump Trade", "autoBumpTrade", 3)
-
-local cPerf = createCard(mRight, "Performance", 2)
-addToggle(cPerf, "Auto Delete Enemy", "autoDeleteEnemy", 1)
-addToggle(cPerf, "Enable Blackscreen", "blk", 2, function(v) blkFrame.Visible = v end)
-addToggle(cPerf, "Disable 3D Rendering", "r3d", 3, function(v) pcall(RS.Set3dRenderingEnabled, RS, not v) end)
-addToggle(cPerf, "Enable Low Performance", "lowPerf", 4)
+local cPerf = createCard(mRight, "Performance", 1)
+addToggle(cPerf, "Enable Blackscreen", "blk", 1, function(v) blkFrame.Visible = (v == true) end)
+addToggle(cPerf, "Disable 3D Rendering", "r3d", 2, function(v) pcall(RS.Set3dRenderingEnabled, RS, not (v == true)) end)
+addToggle(cPerf, "Enable Low Performance", "lowPerf", 3)
+addActionBtn(cPerf, "Turn Off All", 4, function()
+	stopAllAutos()
+	notify("Main", "Turned off all active toggles.")
+end)
 
 local aLeft, aRight = createTab("Auto Mode")
 local cLobby = createCard(aLeft, "Lobby", 1)
@@ -841,17 +849,12 @@ local cSell = createCard(aRight, "Auto Sell", 2)
 addNumberInput(cSell, "Sell At Wave", "sellAtWave", 1)
 addToggle(cSell, "Auto Sell Placed Units", "autoSellPlaced", 2)
 
-local sLeft, sRight = createTab("Shop")
+local sLeft, _ = createTab("Shop")
 local cSummon = createCard(sLeft, "Summon", 1)
 addToggle(cSummon, "Auto Summon Unit", "autoSummon", 1)
 addDropdown(cSummon, "Buy Type", getSummonType, function()
 	cfg.summonTypeIndex = (cfg.summonTypeIndex % #SUMMON_TYPES) + 1
 end, 2)
-
-local cBanUnit = createCard(sRight, "Ban / Unban Units", 1)
-addActionBtn(cBanUnit, "Refresh Units", 1, function()
-	notify("Shop", "Refreshed unit list.")
-end)
 
 local mcLeft, mcRight = createTab("Macro")
 local cFiles = createCard(mcLeft, "Files", 1)
